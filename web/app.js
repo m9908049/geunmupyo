@@ -74,7 +74,7 @@ function openSheet(html, onMount) {
   if (onMount) onMount($('#sheet'));
 }
 function closeSheet() { $('#modal').classList.add('hidden'); $('#sheet').innerHTML = ''; }
-$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeSheet(); });
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' && !(S.me && S.me.must_change_pin)) closeSheet(); });
 
 /* ───── 서명 패드 ───── */
 function sigPad(canvas) {
@@ -164,6 +164,7 @@ async function afterLogin(user) {
   await refreshCounts();
   route();
   syncPushSilently();
+  if (S.me.must_change_pin) pinChangeSheet(true);
 }
 
 function route() {
@@ -241,7 +242,7 @@ async function showLogin() {
 function showBootstrap() {
   $('#view').innerHTML = `<div class="card" style="max-width:420px;margin:30px auto">
     <h3>처음 설정 — 관리자 계정 만들기</h3>
-    <p class="muted">처음 한 번만 나오는 화면입니다. 여기서 만든 계정이 관리자가 됩니다.</p>
+    <p class="muted">처음 한 번만 나오는 화면입니다. 여기서 만든 계정이 관리자가 됩니다. 사번은 기존 근무표 프로그램에 등록된 사번과 똑같이 입력하세요.</p>
     <form id="bf">
       <label>이름</label><input id="bn" required>
       <label>사번</label><input id="be" autocapitalize="off" required>
@@ -362,11 +363,12 @@ async function calendarSheet(mine) {
   (el) => { $('#cp', el).onclick = async () => { try { await navigator.clipboard.writeText(url); toast('복사했습니다'); } catch { $('#icsUrl', el).select(); toast('주소를 길게 눌러 복사하세요'); } }; });
 }
 
-function pinChangeSheet() {
-  openSheet(`<h3>PIN 변경</h3><form id="pf">
+function pinChangeSheet(forced) {
+  forced = forced === true;
+  openSheet(`<h3>PIN 변경</h3>${forced ? '<p class="notice">처음 로그인하셨습니다. 본인만 아는 새 PIN으로 바꿔주세요.</p>' : ''}<form id="pf">
     <label>새 PIN (숫자 6자리)</label><input id="p1" type="password" inputmode="numeric" maxlength="6" required>
     <label>새 PIN 확인</label><input id="p2" type="password" inputmode="numeric" maxlength="6" required>
-    <button class="b full">변경</button><button class="b sec full" type="button" data-close>취소</button></form>`,
+    <button class="b full">변경</button>${forced ? '' : '<button class="b sec full" type="button" data-close>취소</button>'}</form>`,
   (el) => {
     $('#pf', el).onsubmit = async (e) => {
       e.preventDefault();
@@ -374,7 +376,8 @@ function pinChangeSheet() {
       if (!/^\d{6}$/.test(a)) return toast('PIN은 숫자 6자리입니다');
       if (a !== b) return toast('PIN이 서로 다릅니다');
       const { error } = await sb.auth.updateUser({ password: a });
-      if (error) return toast(errText(error));
+      if (error) return toast(/different|same/i.test(error.message) ? '이전과 다른 PIN을 입력하세요' : errText(error));
+      try { await rpc('pin_changed'); S.me.must_change_pin = false; } catch { /* 무시 */ }
       closeSheet(); toast('PIN이 변경되었습니다');
     };
   });
@@ -404,8 +407,11 @@ async function vAll() {
     let ls = leaves.filter((l) => l.leave_date === d);
     if (S.myOnly) { ss = ss.filter((s) => s.staff_id === S.me.id); ls = ls.filter((l) => l.staff_id === S.me.id); }
     if (!ss.length && !ls.length) return '';
+    const blood = ss.filter((s) => typeOf(s.shift_type).is_blood);
+    ss = ss.filter((s) => !typeOf(s.shift_type).is_blood);
     return `<div class="day${d === today() ? ' today' : ''}"><div class="d ${dayClass(d)}">${kd(d)}</div><div>
       ${ss.map((s) => `<span class="chip${s.staff_id === S.me.id ? ' me' : ''}" style="background:${typeOf(s.shift_type).color}">${esc(s.shift_type)} ${esc(nameOf(s.staff_id))}</span>`).join('')}
+      ${blood.length ? `<div class="muted" style="margin-top:2px"><span class="chip" style="background:${typeOf(blood[0].shift_type).color}">${esc(blood[0].shift_type)}</span>${blood.map((s) => s.staff_id === S.me.id ? `<b>${esc(nameOf(s.staff_id))}</b>` : esc(nameOf(s.staff_id))).join(', ')}</div>` : ''}
       ${ls.map((l) => `<span class="chip leave">휴가 ${esc(nameOf(l.staff_id))}</span>`).join('')}</div></div>`;
   }).join('');
   return {
@@ -551,9 +557,9 @@ function signSheet(r) {
 
 /* ───── 화면: 관리 ───── */
 async function vAdmin() {
-  const tabs = [['pending', '승인 대기'], ['roster', '근무 등록'], ['staff', '직원'], ['types', '근무유형'], ['report', '이력·출력']];
+  const tabs = [['pending', '승인 대기'], ['roster', '근무 등록'], ['staff', '직원'], ['types', '근무유형'], ['report', '이력·출력'], ['import', '기존 데이터']];
   const head = `<div class="row" style="margin-bottom:10px">${tabs.map(([k, l]) => `<button class="b sm ${S.adminTab === k ? '' : 'sec'}" data-at="${k}">${l}${k === 'pending' && S.counts.admin ? ` (${S.counts.admin})` : ''}</button>`).join('')}</div>`;
-  const body = await ({ pending: aPending, roster: aRoster, staff: aStaff, types: aTypes, report: aReport }[S.adminTab])();
+  const body = await ({ pending: aPending, roster: aRoster, staff: aStaff, types: aTypes, report: aReport, import: aImport }[S.adminTab])();
   return {
     html: head + body.html,
     mount: (v) => { $$('[data-at]', v).forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; render(); }); body.mount && body.mount(v); },
@@ -597,14 +603,18 @@ function findStaff(key) {
 }
 async function aRoster() {
   const [from, to] = monthRange(S.month);
-  const [shifts, leaves] = await Promise.all([getShifts(from, to), getLeaves(from, to)]);
+  const [shifts, leaves, queue] = await Promise.all([getShifts(from, to), getLeaves(from, to),
+    q(sb.from('blood_queue').select('*').gte('work_date', from).lte('work_date', to).order('pos'))]);
   const rows = daysOf(S.month).map((d) => {
     const ss = shifts.filter((s) => s.work_date === d).sort((a, b) => typeOf(a.shift_type).sort - typeOf(b.shift_type).sort);
     const ls = leaves.filter((l) => l.leave_date === d);
     return `<div class="day${d === today() ? ' today' : ''}"><div class="d ${dayClass(d)}">${kd(d)}</div><div class="grow">
       ${ss.map((s) => `<span class="chip" style="background:${typeOf(s.shift_type).color}">${esc(s.shift_type)} ${esc(nameOf(s.staff_id))} <a href="#" data-rm="${s.id}" style="color:#fff;text-decoration:none">✕</a></span>`).join('')}
       ${ls.map((l) => `<span class="chip leave">휴가 ${esc(nameOf(l.staff_id))} <a href="#" data-rml="${l.id}" style="color:#444;text-decoration:none">✕</a></span>`).join('')}
-      <button class="b sec sm" data-add="${d}">+</button></div></div>`;
+      <button class="b sec sm" data-add="${d}">+</button>
+      ${(() => { const busyIds = new Set(ss.filter((s) => typeOf(s.shift_type).is_blood).map((s) => s.staff_id)); const leaveIds = new Set(ls.map((l) => l.staff_id));
+        const wait = queue.filter((x) => x.work_date === d && !busyIds.has(x.staff_id) && !leaveIds.has(x.staff_id));
+        return wait.length ? `<div class="muted">병동채혈 대기 순번: ${wait.map((x, i) => `${i + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''; })()}</div></div>`;
   }).join('');
   return {
     html: `<div class="card">${monthBar('rm')}${rows}</div>
@@ -766,6 +776,74 @@ async function aReport() {
         $('#print').innerHTML = `<div class="form"><h1>${y}년 ${Number(m)}월 근무 집계</h1>${per.length ? table.replace('class="t"', '') : ''}
           <table class="appr"><tr><th>작성</th><th>검토</th><th>책임자</th></tr><tr><td></td><td></td><td></td></tr></table></div>`;
         window.print();
+      };
+    },
+  };
+}
+
+/* 기존 근무표 프로그램(KUMC 근무표 통합관리) 데이터 가져오기 */
+function parseLegacy(text) {
+  const d = JSON.parse(text);
+  const s = typeof d.state === 'string' ? JSON.parse(d.state) : (d.state || d);
+  const ver = (s.scheduleVersions || []).find((v) => v.id === s.activeScheduleId);
+  const sv = (ver && ver.schedule) || s.schedule;
+  if (!sv || !sv.activeDutyMap) throw new Error('근무표가 들어있지 않은 파일입니다');
+  const staff = (s.staff || []).map((x) => ({ emp_no: String(x.id).trim(), name: String(x.name).trim(), active: x.active !== false }));
+  const empByName = new Map(staff.map((x) => [x.name, x.emp_no]));
+  const shifts = []; const counts = {};
+  const add = (date, code, emp) => { shifts.push({ date, code, emp_no: emp }); counts[code] = (counts[code] || 0) + 1; };
+  for (const [name, m] of Object.entries(sv.activeDutyMap)) {
+    const emp = empByName.get(name); if (!emp) continue;
+    for (const [date, codes] of Object.entries(m)) for (const c of (codes || [])) if (c && c !== 'D') add(date, c, emp);
+  }
+  const r = s.rules || {};
+  const capMT = Number(r.wardPhlebotomyMonThu || 10), capTWF = Number(r.wardPhlebotomyTueWedFri || 8);
+  const queues = [];
+  for (const [date, list] of Object.entries(sv.wardPhlebotomy || {})) {
+    if (!list || !list.length) continue;
+    const emps = list.map((n) => empByName.get(n)).filter(Boolean);
+    queues.push({ date, list: emps });
+    const w = parse(date).getDay();
+    emps.slice(0, (w === 1 || w === 4) ? capMT : capTWF).forEach((e) => add(date, '병동채혈', e));
+  }
+  return { staff, shifts, queues, counts, from: sv.startDate, to: sv.endDate, savedAt: d.savedAt || '' };
+}
+
+async function aImport() {
+  return {
+    html: `<div class="card"><h3>기존 근무표 프로그램에서 가져오기</h3>
+      <p class="muted">기존 프로그램의 <b>근무표 데이터 (자동저장).json</b> 파일을 선택하세요. 직원 계정, 근무(N1·N2·A~P·F1·F2·H·J), 병동채혈 순번이 한 번에 들어옵니다. 같은 기간의 기존 근무는 지우고 다시 넣습니다.</p>
+      <input type="file" id="lf" accept=".json,application/json">
+      <div id="lprev"></div></div>`,
+    mount: (v) => {
+      $('#lf', v).onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        let data;
+        try { data = parseLegacy(await f.text()); } catch (err) { $('#lprev', v).innerHTML = `<p class="notice">읽을 수 없는 파일입니다: ${esc(errText(err))}</p>`; return; }
+        const known = new Set(S.types.map((t) => t.name));
+        const unknown = Object.keys(data.counts).filter((c) => !known.has(c));
+        const newStaff = data.staff.filter((x) => !S.staff.find((s) => s.emp_no === x.emp_no));
+        $('#lprev', v).innerHTML = `<div class="notice ok" style="margin-top:12px">
+          기간 <b>${esc(data.from)} ~ ${esc(data.to)}</b> (저장 ${esc(data.savedAt)})<br>
+          직원 ${data.staff.length}명 (새로 만들 계정 ${newStaff.length}명)<br>
+          근무 ${data.shifts.length}건: ${Object.entries(data.counts).map(([k, n]) => `${esc(k)} ${n}`).join(', ')}<br>
+          병동채혈 순번 ${data.queues.length}일</div>
+          ${unknown.length ? `<p class="notice">근무유형에 없는 코드: <b>${unknown.map(esc).join(', ')}</b> — 관리 → 근무유형에서 먼저 추가하세요. (추가하지 않으면 해당 근무는 빠집니다)</p>` : ''}
+          <label>새 직원 계정의 처음 PIN (숫자 6자리, 모두 같음 — 첫 로그인 때 본인이 바꾸게 됩니다)</label>
+          <input id="lpin" inputmode="numeric" maxlength="6">
+          <button class="b full" id="lgo">가져오기</button>`;
+        $('#lgo', v).onclick = async (ev) => {
+          const pin = $('#lpin', v).value;
+          if (!/^\d{6}$/.test(pin)) return toast('처음 PIN은 숫자 6자리입니다');
+          if (!confirm(`${data.from} ~ ${data.to} 근무를 새로 넣습니다. 진행할까요?`)) return;
+          busy(ev.target, true);
+          try {
+            const res = await fnCall('admin-users', { action: 'import', pin, staff: data.staff, shifts: data.shifts, queues: data.queues, from: data.from, to: data.to });
+            await loadBase();
+            $('#lprev', v).innerHTML = `<div class="notice ok">완료: 계정 ${res.created}명 생성, 근무 ${res.shifts}건, 병동채혈 순번 ${res.queue}건
+              ${res.failed.length ? `<br>계정 실패: ${res.failed.map(esc).join(', ')}` : ''}${res.unknown.length ? `<br>빠진 코드: ${res.unknown.map(esc).join(', ')}` : ''}</div>`;
+          } catch (err) { toast(errText(err)); busy(ev.target, false); }
+        };
       };
     },
   };
