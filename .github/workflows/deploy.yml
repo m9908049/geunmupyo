@@ -1,0 +1,78 @@
+name: 배포 (Supabase + 앱)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+  SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+  PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 설정값 확인
+        run: |
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD PROJECT_ID; do
+            if [ -z "${!v}" ]; then echo "::error::GitHub 저장소 Settings → Secrets에 ${v/PROJECT_ID/SUPABASE_PROJECT_ID} 값이 없습니다"; exit 1; fi
+          done
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: 프로젝트 연결
+        run: supabase link --project-ref "$PROJECT_ID" --password "$SUPABASE_DB_PASSWORD"
+
+      - name: 데이터베이스 반영
+        run: supabase db push --password "$SUPABASE_DB_PASSWORD" --include-all --yes
+
+      - name: 푸시 알림 키(VAPID) 준비
+        run: |
+          if supabase secrets list --project-ref "$PROJECT_ID" | grep -q VAPID_PRIVATE_KEY; then
+            echo "이미 있음"
+          else
+            K=$(npx -y web-push@3.6.7 generate-vapid-keys --json)
+            supabase secrets set --project-ref "$PROJECT_ID" \
+              VAPID_PUBLIC_KEY="$(echo "$K" | jq -r .publicKey)" \
+              VAPID_PRIVATE_KEY="$(echo "$K" | jq -r .privateKey)" \
+              VAPID_SUBJECT="mailto:geunmupyo@example.com"
+          fi
+
+      - name: 서버 기능 배포
+        run: supabase functions deploy --project-ref "$PROJECT_ID" --use-api
+
+      - name: 앱 설정 파일 만들기 + 예약 알림 설정
+        run: |
+          J=$(supabase projects api-keys --project-ref "$PROJECT_ID" -o json)
+          KEY=$(echo "$J" | jq -r '[.[] | select(.name=="anon")][0].api_key // empty')
+          [ -n "$KEY" ] || KEY=$(echo "$J" | jq -r '[.[] | select(.type=="publishable")][0].api_key // empty')
+          [ -n "$KEY" ] || { echo "::error::공개 API 키를 찾지 못했습니다"; exit 1; }
+          URL="https://$PROJECT_ID.supabase.co"
+          printf "window.APP_CONFIG = { url: '%s', key: '%s' };\n" "$URL" "$KEY" > web/config.js
+          sleep 5
+          curl -sS --fail-with-body -X POST "$URL/functions/v1/setup" -H "Content-Type: application/json" -d '{}'
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: pages
+        uses: actions/deploy-pages@v4

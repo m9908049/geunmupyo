@@ -1,0 +1,13 @@
+project_id = "geunmupyo"
+
+[functions.dispatch]
+verify_jwt = false
+
+[functions.admin-users]
+verify_jwt = false
+
+[functions.ics]
+verify_jwt = false
+
+[functions.setup]
+verify_jwt = false
