@@ -42,8 +42,10 @@ Deno.serve(async (req) => {
   ];
   for (const s of shifts ?? []) {
     const t = tmap.get(s.shift_type);
-    const start = kst(s.work_date, (t?.start_time ?? "08:00").slice(0, 5));
-    const end = new Date(start.getTime() + Number(t?.hours ?? 8) * 3600e3);
+    const dow = new Date(`${s.work_date}T00:00:00Z`).getUTCDay();
+    const wk = (dow === 0 || dow === 6) && t?.weekend_start_time;
+    const start = kst(s.work_date, ((wk ? t.weekend_start_time : t?.start_time) ?? "08:00").slice(0, 5));
+    const end = new Date(start.getTime() + Number((wk ? t.weekend_hours : null) ?? t?.hours ?? 8) * 3600e3);
     const title = meId ? `${s.shift_type} 근무` : `${s.shift_type} ${names.get(s.staff_id) ?? ""}`;
     lines.push("BEGIN:VEVENT", `UID:shift-${s.id}-${s.staff_id}@geunmupyo`, `DTSTAMP:${now}`,
       `DTSTART:${utc(start)}`, `DTEND:${utc(end)}`, `SUMMARY:${esc(title)}`);

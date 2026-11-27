@@ -23,6 +23,8 @@ const monthRange = (m) => { const [y, mo] = m.split('-').map(Number); return [`$
 const shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(y, mo - 1 + n, 1); return ymd(d).slice(0, 7); };
 const nameOf = (id) => (S.staff.find((s) => s.id === id) || {}).name || '?';
 const typeOf = (n) => S.types.find((t) => t.name === n) || { color: '#888780', sort: 99, hours: 0 };
+const isWeekend = (d) => [0, 6].includes(parse(d).getDay());
+const shiftHours = (s) => { const t = typeOf(s.shift_type); return Number((isWeekend(s.work_date) && t.weekend_hours != null ? t.weekend_hours : t.hours) || 0); };
 const isAdmin = () => S.me && S.me.role === 'admin';
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -709,20 +711,23 @@ async function aStaff() {
 async function aTypes() {
   await loadBase();
   const row = (t) => `<tr data-t="${esc(t.name)}"><td><b>${esc(t.name)}</b></td>
+    <td><input style="min-width:140px" value="${esc(t.description || '')}" data-f="description"></td>
     <td><input type="time" value="${(t.start_time || '').slice(0, 5)}" data-f="start_time"></td>
     <td><input type="number" step="0.5" style="width:70px" value="${t.hours}" data-f="hours"></td>
+    <td><input type="time" value="${(t.weekend_start_time || '').slice(0, 5)}" data-f="weekend_start_time"></td>
+    <td><input type="number" step="0.5" style="width:70px" value="${t.weekend_hours ?? ''}" data-f="weekend_hours"></td>
     <td><input type="color" style="width:50px;padding:2px" value="${t.color}" data-f="color"></td>
     <td><input type="number" style="width:60px" value="${t.sort}" data-f="sort"></td>
     <td><input type="checkbox" style="width:auto" ${t.is_blood ? 'checked' : ''} data-f="is_blood"></td></tr>`;
   return {
     html: `<div class="card"><h3>근무유형</h3><div style="overflow-x:auto"><table class="t">
-      <tr><th>이름</th><th>시작</th><th>시간</th><th>색</th><th>순서</th><th>채혈</th></tr>${S.types.map(row).join('')}</table></div>
+      <tr><th>코드</th><th>설명</th><th>시작</th><th>시간</th><th>토·일 시작</th><th>토·일 시간</th><th>색</th><th>순서</th><th>채혈</th></tr>${S.types.map(row).join('')}</table></div>
       <p class="muted">시작 시각은 캘린더·알림에, 시간은 월별 근무시간 집계에 쓰입니다. '채혈'에 체크한 유형은 휴가 시 자동 대체됩니다.</p></div>
     <div class="card"><h3>근무유형 추가</h3><div class="row"><input id="tn" class="grow" placeholder="예: 공휴일주간"><button class="b" id="tAdd">추가</button></div></div>`,
     mount: (v) => {
       $$('tr[data-t] [data-f]', v).forEach((inp) => inp.onchange = async () => {
         const name = inp.closest('tr').dataset.t; const f = inp.dataset.f;
-        const val = f === 'is_blood' ? inp.checked : (f === 'hours' || f === 'sort') ? Number(inp.value) : (inp.value || null);
+        const val = f === 'is_blood' ? inp.checked : (f === 'hours' || f === 'sort') ? Number(inp.value) : f === 'weekend_hours' ? (inp.value === '' ? null : Number(inp.value)) : (inp.value || null);
         try { await q(sb.from('shift_types').update({ [f]: val }).eq('name', name)); await loadBase(); toast('저장했습니다'); } catch (err) { toast(errText(err)); }
       });
       $('#tAdd', v).onclick = async () => {
@@ -741,7 +746,7 @@ async function aReport() {
   const per = S.staff.map((s) => {
     const mine = shifts.filter((x) => x.staff_id === s.id);
     const counts = types.map((t) => mine.filter((x) => x.shift_type === t.name).length);
-    const hours = mine.reduce((a, x) => a + Number(typeOf(x.shift_type).hours || 0), 0);
+    const hours = mine.reduce((a, x) => a + shiftHours(x), 0);
     return { s, counts, hours, total: mine.length };
   }).filter((r) => r.total);
   const table = `<table class="t" id="sumTable"><tr><th>이름</th>${types.map((t) => `<th>${esc(t.name)}</th>`).join('')}<th>합계</th><th>시간</th></tr>
