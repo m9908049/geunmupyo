@@ -524,30 +524,46 @@ async function vLeave() {
 /* ───── 화면: 근무변경 ───── */
 function swapLine(r) {
   return `<b>${kd(r.give_date)} ${esc(r.give_type)}</b>: ${esc(nameOf(r.requester_id))} → ${esc(nameOf(r.target_id))}
-    ${r.take_date ? `<br><b>${kd(r.take_date)} ${esc(r.take_type)}</b>: ${esc(nameOf(r.target_id))} → ${esc(nameOf(r.requester_id))} (맞교환)` : ''}`;
+    ${r.take_date ? `<br><b>${kd(r.take_date)} ${esc(r.take_type)}</b>: ${esc(nameOf(r.target_id))} → ${esc(nameOf(r.requester_id))}` : ''}`;
 }
+// 근무변경을 날짜 한 줄씩으로 펼침 (맞교환은 두 날짜가 각각 한 줄)
+function swapRows(list, keep) {
+  const rows = [];
+  for (const r of list) {
+    rows.push({ r, date: r.give_date, type: r.give_type, from: r.requester_id, to: r.target_id });
+    if (r.take_date) rows.push({ r, date: r.take_date, type: r.take_type, from: r.target_id, to: r.requester_id });
+  }
+  return rows.filter((x) => !keep || keep(x)).sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
+}
+function swapRowHtml(x, btns) {
+  const r = x.r;
+  const nm = (id) => id === S.me.id ? `<b>${esc(nameOf(id))}</b>` : esc(nameOf(id));
+  return `<div class="day"><div class="d ${dayClass(x.date)}">${kd(x.date)}</div><div class="grow">
+    <span class="chip" style="background:${typeOf(x.type).color}">${esc(x.type)}</span> ${nm(x.from)} → ${nm(x.to)}
+    <div class="row" style="margin-top:4px"><span class="badge s-${r.status}">${STATUS[r.status]}</span>
+      <span class="muted">${r.source ? esc(r.source) : new Date(r.created_at).toLocaleDateString('ko-KR') + ' 신청'}${r.reason && !/^맞교환|^근무변경/.test(r.reason) ? ' · ' + esc(r.reason) : ''}</span>
+      <span class="grow"></span>${btns || ''}</div></div></div>`;
+}
+
 async function vSwap() {
   const list = await getSwaps(400);
   const toSign = list.filter((r) => r.target_id === S.me.id && r.status === 'pending_target');
-  const mine = list.filter((r) => r.requester_id === S.me.id);
-  const others = list.filter((r) => r.target_id === S.me.id && r.status !== 'pending_target');
-  const card = (r, btns) => `<div class="item"><div>${swapLine(r)}</div>
-    <div class="row" style="margin-top:6px"><span class="badge s-${r.status}">${STATUS[r.status]}</span>
-    <span class="muted">${new Date(r.created_at).toLocaleDateString('ko-KR')} ${r.source ? `· ${esc(r.source)}` : '신청'}</span><span class="grow"></span>${btns || ''}</div>
-    ${r.reason ? `<div class="muted">사유: ${esc(r.reason)}</div>` : ''}</div>`;
+  const signBtn = (x) => x.date === x.r.give_date ? `<button class="b sm" data-sign="${x.r.id}">확인·사인</button>` : '';
+  const cancelBtn = (x) => x.r.requester_id === S.me.id && x.date === x.r.give_date && ['pending_target', 'pending_admin', 'pending_admin2'].includes(x.r.status)
+    ? `<button class="b sec sm" data-cancel="${x.r.id}">신청 취소</button>` : '';
+  const myRows = swapRows(list.filter((r) => r.requester_id === S.me.id || r.target_id === S.me.id), (x) => x.r.status !== 'pending_target' || x.r.target_id !== S.me.id);
   let adminCard = '';
   if (isAdmin()) {
     const [mf, mt] = monthRange(S.month);
-    const inMonth = list.filter((r) => (r.give_date >= mf && r.give_date <= mt) || (r.take_date && r.take_date >= mf && r.take_date <= mt))
-      .sort((a, b) => a.give_date.localeCompare(b.give_date));
-    adminCard = `<div class="card">${monthBar('sm')}<h3>이 달 근무변경 전체 (${inMonth.length})</h3>
-      ${inMonth.length ? inMonth.map((r) => card(r, canApprove(r) ? '<a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : '')).join('') : '<p class="muted">이 달 근무변경이 없습니다.</p>'}</div>`;
+    const rows = swapRows(list, (x) => x.date >= mf && x.date <= mt);
+    adminCard = `<div class="card">${monthBar('sm')}<h3>이 달 근무변경 (${rows.length}건)</h3>
+      ${rows.length ? rows.map((x) => swapRowHtml(x, canApprove(x.r) && x.date === x.r.give_date ? '<a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : '')).join('') : '<p class="muted">이 달 근무변경이 없습니다.</p>'}</div>`;
   }
   return {
-    html: `<button class="b full" id="newSwap" style="margin:0 0 12px">+ 근무변경 신청</button>${adminCard}
-    ${toSign.length ? `<div class="card" style="border-color:#EF9F27"><h3>내가 사인할 요청 (${toSign.length})</h3>${toSign.map((r) => card(r, `<button class="b sm" data-sign="${r.id}">확인·사인</button>`)).join('')}</div>` : ''}
-    <div class="card"><h3>내 신청</h3>${mine.length ? mine.map((r) => card(r, ['pending_target', 'pending_admin', 'pending_admin2'].includes(r.status) ? `<button class="b sec sm" data-cancel="${r.id}">신청 취소</button>` : '')).join('') : '<p class="muted">신청 내역이 없습니다.</p>'}</div>
-    ${others.length ? `<div class="card"><h3>받은 요청 내역</h3>${others.map((r) => card(r)).join('')}</div>` : ''}`,
+    html: `<button class="b full" id="newSwap" style="margin:0 0 12px">+ 근무변경 신청</button>
+    ${toSign.length ? `<div class="card" style="border-color:#EF9F27"><h3>내가 사인할 요청</h3>${swapRows(toSign).map((x) => swapRowHtml(x, signBtn(x))).join('')}</div>` : ''}
+    ${adminCard}
+    <div class="card"><h3>내 근무변경 (날짜순)</h3>${myRows.length ? myRows.map((x) => swapRowHtml(x, cancelBtn(x))).join('') : '<p class="muted">근무변경 내역이 없습니다.</p>'}</div>`,
     mount: (v) => {
       if (isAdmin()) bindMonthBar(v, 'sm');
       $('#newSwap', v).onclick = newSwapSheet;
@@ -809,7 +825,7 @@ function printSwaps(list) {
         <tr><th>신청일</th><td>${new Date(r.created_at).toLocaleDateString('ko-KR')}</td><th>상태</th><td>${STATUS[r.status]}${r.decided_at && r.status === 'approved' ? ` (${new Date(r.decided_at).toLocaleDateString('ko-KR')})` : ''}</td></tr>
         <tr><th>신청자</th><td>${esc(req.name)} (${esc(req.emp_no)})</td><th>상대자</th><td>${esc(tgt.name)} (${esc(tgt.emp_no)})</td></tr>
         <tr><th>변경 내용</th><td colspan="3">${kd(r.give_date)} ${esc(r.give_type)} : ${esc(req.name)} → ${esc(tgt.name)}
-          ${r.take_date ? `<br>${kd(r.take_date)} ${esc(r.take_type)} : ${esc(tgt.name)} → ${esc(req.name)} (맞교환)` : ''}</td></tr>
+          ${r.take_date ? `<br>${kd(r.take_date)} ${esc(r.take_type)} : ${esc(tgt.name)} → ${esc(req.name)}` : ''}</td></tr>
         <tr><th>사유</th><td colspan="3">${esc(r.reason || '')}</td></tr>
         ${r.source ? `<tr><th>비고</th><td colspan="3">${esc(r.source)}에서 처리된 근무변경 (전자서명 없음)</td></tr>` : ''}
         <tr class="sign"><th>신청자 서명</th><td>${r.requester_sign ? `<img src="${r.requester_sign}">` : ''}</td><th>상대자 서명</th><td>${r.target_sign ? `<img src="${r.target_sign}">` : ''}</td></tr>
