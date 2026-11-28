@@ -9,7 +9,11 @@ self.addEventListener('push', (event) => {
     body: d.body || '',
     icon: 'icon-192.png',
     badge: 'icon-192.png',
-    tag: d.tag,
+    tag: d.tag || ('g' + Date.now()),
+    renotify: true,
+    vibrate: [200, 100, 200, 100, 300],
+    silent: false,
+    timestamp: Date.now(),
     data: { url: d.url || './' },
   }));
 });
