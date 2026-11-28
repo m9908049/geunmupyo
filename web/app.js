@@ -402,8 +402,17 @@ function dayClass(d) { const w = parse(d).getDay(); return w === 0 ? 'sun' : w =
 
 async function vAll() {
   const [from, to] = monthRange(S.month);
-  const [shifts, leaves, queue] = await Promise.all([getShifts(from, to), getLeaves(from, to),
-    q(sb.from('blood_queue').select('*').gte('work_date', from).lte('work_date', to).order('pos'))]);
+  const [shifts, leaves, queue, base] = await Promise.all([getShifts(from, to), getLeaves(from, to),
+    q(sb.from('blood_queue').select('*').gte('work_date', from).lte('work_date', to).order('pos')),
+    q(sb.from('blood_base').select('*').gte('work_date', from).lte('work_date', to))]);
+  // 병동채혈 변동: 기준(처음 게시) 대비 빠진 사람·들어온 사람
+  const bloodDiff = (day) => {
+    const cur = new Set(shifts.filter((x) => x.work_date === day && typeOf(x.shift_type).is_blood).map((x) => x.staff_id));
+    const b = base.filter((x) => x.work_date === day).map((x) => x.staff_id);
+    if (!b.length) return { out: [], inn: [] };
+    const bs = new Set(b);
+    return { out: b.filter((id) => !cur.has(id)), inn: [...cur].filter((id) => !bs.has(id)) };
+  };
   if (!S.selDate || monthOf(S.selDate) !== S.month) S.selDate = monthOf(today()) === S.month ? today() : from;
   const first = parse(from).getDay();
   const days = daysOf(S.month);
@@ -412,7 +421,8 @@ async function vAll() {
   for (const d of days) {
     const ss = shifts.filter((x) => x.work_date === d);
     const mine = ss.filter((x) => x.staff_id === S.me.id);
-    const changed = ss.some((x) => x.original_staff_id);
+    const bd = bloodDiff(d);
+    const changed = ss.some((x) => x.original_staff_id) || bd.out.length || bd.inn.length;
     const lv = leaves.filter((l) => l.leave_date === d);
     const myLeave = lv.some((l) => l.staff_id === S.me.id);
     const duty = ss.filter((x) => !typeOf(x.shift_type).is_blood).length;
@@ -431,12 +441,22 @@ async function vAll() {
   const busyIds = new Set(blood.map((x) => x.staff_id));
   const leaveIds = new Set(lv.map((l) => l.staff_id));
   const wait = queue.filter((x) => x.work_date === d && !busyIds.has(x.staff_id) && !leaveIds.has(x.staff_id));
+  const bd = bloodDiff(d);
+  const innSet = new Set(bd.inn);
+  const why = (id) => { const l = lv.find((x) => x.staff_id === id); if (l) return l.kind; if (duty.some((x) => x.staff_id === id)) return '근무 ' + duty.filter((x) => x.staff_id === id).map((x) => x.shift_type).join('·'); return '근무변경'; };
+  const pairs = [];
+  for (let k = 0; k < Math.max(bd.out.length, bd.inn.length); k++) {
+    const o = bd.out[k], n = bd.inn[k];
+    pairs.push(`${o ? `${esc(nameOf(o))}(${esc(why(o))})` : '—'} → ${n ? `<b>${esc(nameOf(n))}</b>` : '<span style="color:var(--bad)">대체자 없음</span>'}`);
+  }
+  const bloodWho = (x) => `${x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${innSet.has(x.staff_id) ? '<span class="chg">(대체)</span>' : ''}`;
   const who = (x) => `${x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${x.original_staff_id ? ` <span class="chg">변경 ← ${esc(nameOf(x.original_staff_id))}</span>` : ''}`;
   const detail = `<div class="card"><h3>${kd(d)}</h3>
     ${duty.length ? duty.map((x) => `<div class="item row"><span class="chip" style="background:${typeOf(x.shift_type).color};min-width:44px;text-align:center">${esc(x.shift_type)}</span>
       <div class="grow">${who(x)}<div class="muted">${esc(typeOf(x.shift_type).description || '')}</div></div></div>`).join('') : '<p class="muted">야간·주말 근무 없음</p>'}
     ${blood.length ? `<div class="item"><span class="chip" style="background:${typeOf(blood[0].shift_type).color}">${esc(blood[0].shift_type)} ${blood.length}명</span>
-      <div style="margin-top:4px">${blood.map(who).join(', ')}</div>
+      <div style="margin-top:4px">${blood.map(bloodWho).join(', ')}</div>
+      ${pairs.length ? `<div class="chg" style="margin-top:6px">채혈 변동: ${pairs.join(' · ')}</div>` : ''}
       ${wait.length ? `<div class="muted" style="margin-top:4px">대기 순번: ${wait.map((x, k) => `${k + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''}</div>` : ''}
     ${lv.length ? `<div class="item"><span class="chip leave">휴가</span> ${lv.map((l) => `${esc(nameOf(l.staff_id))}(${esc(l.kind)})`).join(', ')}</div>` : ''}
   </div>`;

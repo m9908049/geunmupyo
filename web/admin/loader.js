@@ -131,7 +131,7 @@
       if (action === 'publish') {
         const p = data.data;
         const created = await ensureAccounts(p.staff);
-        const { data: j, error } = await sb.rpc('publish_schedule', { p });
+        const { data: j, error } = await sb.rpc('publish_schedule_v2', { p });
         if (error) throw new Error(error.message);
         ping();
         return { ...j, created };
