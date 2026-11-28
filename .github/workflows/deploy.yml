@@ -36,35 +36,35 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.4.0
 
       - name: 프로젝트 연결
-        run: supabase link --project-ref "$PROJECT_ID" --password "$SUPABASE_DB_PASSWORD"
+        run: supabase link --project-ref "$PROJECT_ID"
 
       - name: 데이터베이스 반영
-        run: supabase db push --password "$SUPABASE_DB_PASSWORD" --include-all --yes
+        run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --include-all --yes
 
       - name: 푸시 알림 키(VAPID) 준비
         run: |
-          if supabase secrets list --project-ref "$PROJECT_ID" | grep -q VAPID_PRIVATE_KEY; then
+          if supabase secrets list | grep -q VAPID_PRIVATE_KEY; then
             echo "이미 있음"
           else
             K=$(npx -y web-push@3.6.7 generate-vapid-keys --json)
-            supabase secrets set --project-ref "$PROJECT_ID" \
+            supabase secrets set --yes \
               VAPID_PUBLIC_KEY="$(echo "$K" | jq -r .publicKey)" \
               VAPID_PRIVATE_KEY="$(echo "$K" | jq -r .privateKey)" \
               VAPID_SUBJECT="mailto:geunmupyo@example.com"
           fi
 
       - name: 서버 기능 배포
-        run: supabase functions deploy --project-ref "$PROJECT_ID" --use-api
+        run: supabase functions deploy --use-api --yes
 
       - name: 앱 설정 파일 만들기 + 예약 알림 설정
         run: |
-          J=$(supabase projects api-keys --project-ref "$PROJECT_ID" -o json)
-          KEY=$(echo "$J" | jq -r '[.[] | select(.name=="anon")][0].api_key // empty')
-          [ -n "$KEY" ] || KEY=$(echo "$J" | jq -r '[.[] | select(.type=="publishable")][0].api_key // empty')
-          [ -n "$KEY" ] || { echo "::error::공개 API 키를 찾지 못했습니다"; exit 1; }
+          J=$(supabase projects api-keys -o json)
+          KEY=$(echo "$J" | jq -r '[.. | objects | select(.name? == "anon") | .api_key][0] // empty')
+          [ -n "$KEY" ] || KEY=$(echo "$J" | jq -r '[.. | objects | select(.type? == "publishable") | .api_key][0] // empty')
+          [ -n "$KEY" ] || { echo "$J" | jq -c "[.. | objects | {name, type}]" || true; echo "::error::공개 API 키를 찾지 못했습니다"; exit 1; }
           URL="https://$PROJECT_ID.supabase.co"
           printf "window.APP_CONFIG = { url: '%s', key: '%s' };\n" "$URL" "$KEY" > web/config.js
           sleep 5
