@@ -29,7 +29,7 @@ button:disabled{opacity:.5}
 .chip.leave{background:#D3D1C7;color:#444441}
 .chip.me{outline:2px solid #EF9F27}
 .badge{display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600}
-.s-pending_target,.s-pending_admin{background:var(--warnl);color:var(--warn)}
+.s-pending_target,.s-pending_admin,.s-pending_admin2{background:var(--warnl);color:var(--warn)}
 .s-approved{background:var(--okl);color:var(--ok)}
 .s-rejected_target,.s-rejected_admin,.s-canceled{background:var(--badl);color:var(--bad)}
 .day{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}

@@ -54,7 +54,7 @@
   // 1) 로그인·관리자 확인
   let staff = await me();
   while (!staff) { await loginForm(); staff = await me(); }
-  if (staff.role !== 'admin' || !staff.active) {
+  if (!['writer', 'approver1', 'approver2'].includes(staff.role) || !staff.active) {
     overlay(`<h2 style="margin:0 0 8px;font-size:19px">관리자 전용</h2><p>${staff.name}님 계정은 관리자 권한이 없습니다.</p>
       <button class="btn" id="gm-out">로그아웃</button>`);
     $('#gm-out').onclick = async () => { await sb.auth.signOut(); location.reload(); };

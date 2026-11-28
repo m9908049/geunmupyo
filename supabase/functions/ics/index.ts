@@ -33,7 +33,10 @@ Deno.serve(async (req) => {
   let sq = sb.from("shifts").select("*").gte("work_date", from).lte("work_date", to);
   let lq = sb.from("leaves").select("*").gte("leave_date", from).lte("leave_date", to);
   if (meId) { sq = sq.eq("staff_id", meId); lq = lq.eq("staff_id", meId); }
-  const [{ data: shifts }, { data: leaves }] = await Promise.all([sq, lq]);
+  const [{ data: shiftsAll }, { data: leaves }] = await Promise.all([sq, lq]);
+  const { data: bl } = await sb.from("app_settings").select("value").eq("key", "blood_enabled").maybeSingle();
+  const bloodOn = (bl?.value ?? "true") === "true";
+  const shifts = (shiftsAll ?? []).filter((s) => bloodOn || !tmap.get(s.shift_type)?.is_blood);
 
   const now = utc(new Date());
   const lines = [

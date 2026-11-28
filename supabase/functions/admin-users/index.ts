@@ -2,6 +2,7 @@
 import { callerStaff, cors, empEmail, json, serviceClient } from "../_shared/util.ts";
 
 const PIN_RE = /^\d{6}$/;
+const ADMIN_ROLES = ["writer", "approver1", "approver2"];
 const EMP_RE = /^[A-Za-z0-9_-]{1,20}$/;
 
 Deno.serve(async (req) => {
@@ -92,16 +93,16 @@ Deno.serve(async (req) => {
   try {
     if (action === "bootstrap") {
       if ((count ?? 0) > 0) return json({ error: "이미 초기 설정이 끝났습니다" }, 403);
-      const id = await createUser(body.emp_no, body.name, body.pin, "admin", null);
+      const id = await createUser(body.emp_no, body.name, body.pin, "writer", null);
       return json({ ok: true, id });
     }
 
     const me = await callerStaff(req, sb);
-    if (!me || me.role !== "admin" || !me.active) return json({ error: "관리자만 사용할 수 있습니다" }, 403);
+    if (!me || !ADMIN_ROLES.includes(me.role) || !me.active) return json({ error: "관리자만 사용할 수 있습니다" }, 403);
 
     if (action === "create") {
       const order = body.blood_order === "" || body.blood_order == null ? null : Number(body.blood_order);
-      const id = await createUser(body.emp_no, body.name, body.pin, body.role === "admin" ? "admin" : "staff", order);
+      const id = await createUser(body.emp_no, body.name, body.pin, ADMIN_ROLES.includes(body.role) ? body.role : "staff", order);
       return json({ ok: true, id });
     }
     if (action === "reset_pin") {
