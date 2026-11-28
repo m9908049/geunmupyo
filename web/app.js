@@ -308,7 +308,7 @@ async function syncPushSilently() {
 
 /* ───── 화면: 내 근무 ───── */
 async function vHome() {
-  const from = today(), to = addDays(from, 60);
+  const from = '2000-01-01', to = '2100-12-31';
   const [shifts, leaves, ps] = await Promise.all([getShifts(from, to, S.me.id), getLeaves(from, to, S.me.id), pushState()]);
   const items = [
     ...shifts.map((s) => ({ d: s.work_date, h: `<span class="chip" style="background:${typeOf(s.shift_type).color}">${esc(s.shift_type)}</span>${s.original_staff_id ? '<span class="muted">변경 반영</span>' : ''}` })),
@@ -328,8 +328,9 @@ async function vHome() {
 
   return {
     html: `${notice}
-    <div class="card"><h3>앞으로 60일 내 근무</h3>
-      ${items.length ? items.map((i) => `<div class="day${i.d === today() ? ' today' : ''}"><div class="d">${kd(i.d)}</div><div>${i.h}</div></div>`).join('') : '<p class="muted">예정된 근무가 없습니다.</p>'}
+    <div class="card"><h3>내 근무 전체 (${items.length}건)</h3>
+      ${items.length ? items.map((i, k) => `${k === 0 || monthOf(items[k - 1].d) !== monthOf(i.d) ? `<div class="muted" style="margin-top:10px;font-weight:600">${Number(monthOf(i.d).slice(0, 4))}년 ${Number(i.d.slice(5, 7))}월</div>` : ''}
+        <div class="day${i.d === today() ? ' today' : ''}" style="${i.d < today() ? 'opacity:.45' : ''}"><div class="d">${kd(i.d)}</div><div>${i.h}</div></div>`).join('') : '<p class="muted">입력된 근무가 없습니다.</p>'}
     </div>
     <div class="card"><h3>폰 캘린더에 추가</h3>
       <p class="muted">승인된 근무·휴가가 휴대폰 캘린더에 자동으로 표시됩니다.</p>
@@ -472,7 +473,7 @@ async function vSwap() {
   const others = list.filter((r) => r.target_id === S.me.id && r.status !== 'pending_target');
   const card = (r, btns) => `<div class="item"><div>${swapLine(r)}</div>
     <div class="row" style="margin-top:6px"><span class="badge s-${r.status}">${STATUS[r.status]}</span>
-    <span class="muted">${new Date(r.created_at).toLocaleDateString('ko-KR')} 신청</span><span class="grow"></span>${btns || ''}</div>
+    <span class="muted">${new Date(r.created_at).toLocaleDateString('ko-KR')} ${r.source ? `· ${esc(r.source)}` : '신청'}</span><span class="grow"></span>${btns || ''}</div>
     ${r.reason ? `<div class="muted">사유: ${esc(r.reason)}</div>` : ''}</div>`;
   return {
     html: `<button class="b full" id="newSwap" style="margin:0 0 12px">+ 근무변경 신청</button>
@@ -806,7 +807,9 @@ function parseLegacy(text) {
     const w = parse(date).getDay();
     emps.slice(0, (w === 1 || w === 4) ? capMT : capTWF).forEach((e) => add(date, '병동채혈', e));
   }
-  return { staff, shifts, queues, counts, from: sv.startDate, to: sv.endDate, savedAt: d.savedAt || '' };
+  const changes = (s.changes || []).filter((c) => !c.preChange && c.applied !== false && c.exclude && c.include)
+    .map((c) => ({ id: c.id, date: c.date, duty: c.duty, exclude: c.exclude, include: c.include, reason: c.reason || '', createdAt: c.createdAt || '' }));
+  return { staff, shifts, queues, counts, changes, from: sv.startDate, to: sv.endDate, savedAt: d.savedAt || '' };
 }
 
 async function aImport() {
@@ -827,7 +830,8 @@ async function aImport() {
           기간 <b>${esc(data.from)} ~ ${esc(data.to)}</b> (저장 ${esc(data.savedAt)})<br>
           직원 ${data.staff.length}명 (새로 만들 계정 ${newStaff.length}명)<br>
           근무 ${data.shifts.length}건: ${Object.entries(data.counts).map(([k, n]) => `${esc(k)} ${n}`).join(', ')}<br>
-          병동채혈 순번 ${data.queues.length}일</div>
+          병동채혈 순번 ${data.queues.length}일<br>
+          근무변경 ${data.changes.length}건 (사전변경 제외 → 근무변경 목록에 승인 이력으로 들어갑니다)</div>
           ${unknown.length ? `<p class="notice">근무유형에 없는 코드: <b>${unknown.map(esc).join(', ')}</b> — 관리 → 근무유형에서 먼저 추가하세요. (추가하지 않으면 해당 근무는 빠집니다)</p>` : ''}
           <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lemp" style="width:auto" checked> 처음 PIN = 0 + 사번 (예: 사번 01580 → 001580)</label>
           <label>또는 모두 같은 처음 PIN (숫자 6자리)</label>
@@ -843,7 +847,9 @@ async function aImport() {
           try {
             const res = await fnCall('admin-users', { action: 'import', pin, pin_from_emp: fromEmp, staff: data.staff, shifts: data.shifts, queues: data.queues, from: data.from, to: data.to });
             await loadBase();
-            $('#lprev', v).innerHTML = `<div class="notice ok">완료: 계정 ${res.created}명 생성, 근무 ${res.shifts}건, 병동채혈 순번 ${res.queue}건
+            const ch = data.changes.length ? await rpc('import_legacy_changes', { p: data.changes }) : { added: 0, skipped: [] };
+            $('#lprev', v).innerHTML = `<div class="notice ok">완료: 계정 ${res.created}명 생성, 근무 ${res.shifts}건, 병동채혈 순번 ${res.queue}건, 근무변경 ${ch.added}건
+              ${ch.skipped.length ? `<br>근무변경 건너뜀: ${ch.skipped.map(esc).join(', ')}` : ''}
               ${res.failed.length ? `<br>계정 실패: ${res.failed.map(esc).join(', ')}` : ''}${res.unknown.length ? `<br>빠진 코드: ${res.unknown.map(esc).join(', ')}` : ''}</div>`;
           } catch (err) { toast(errText(err)); busy(ev.target, false); }
         };
@@ -865,6 +871,7 @@ function printSwaps(list) {
         <tr><th>변경 내용</th><td colspan="3">${kd(r.give_date)} ${esc(r.give_type)} : ${esc(req.name)} → ${esc(tgt.name)}
           ${r.take_date ? `<br>${kd(r.take_date)} ${esc(r.take_type)} : ${esc(tgt.name)} → ${esc(req.name)} (맞교환)` : ''}</td></tr>
         <tr><th>사유</th><td colspan="3">${esc(r.reason || '')}</td></tr>
+        ${r.source ? `<tr><th>비고</th><td colspan="3">${esc(r.source)}에서 처리된 근무변경 (전자서명 없음)</td></tr>` : ''}
         <tr class="sign"><th>신청자 서명</th><td>${r.requester_sign ? `<img src="${r.requester_sign}">` : ''}</td><th>상대자 서명</th><td>${r.target_sign ? `<img src="${r.target_sign}">` : ''}</td></tr>
         ${r.admin_note ? `<tr><th>관리자 메모</th><td colspan="3">${esc(r.admin_note)}</td></tr>` : ''}
       </table>
