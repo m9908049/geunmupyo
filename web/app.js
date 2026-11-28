@@ -467,7 +467,7 @@ function swapLine(r) {
     ${r.take_date ? `<br><b>${kd(r.take_date)} ${esc(r.take_type)}</b>: ${esc(nameOf(r.target_id))} → ${esc(nameOf(r.requester_id))} (맞교환)` : ''}`;
 }
 async function vSwap() {
-  const list = await getSwaps(90);
+  const list = await getSwaps(400);
   const toSign = list.filter((r) => r.target_id === S.me.id && r.status === 'pending_target');
   const mine = list.filter((r) => r.requester_id === S.me.id);
   const others = list.filter((r) => r.target_id === S.me.id && r.status !== 'pending_target');
