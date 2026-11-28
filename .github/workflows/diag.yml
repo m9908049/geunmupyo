@@ -1,0 +1,29 @@
+name: 점검
+on:
+  push:
+    paths: ['.github/workflows/diag.yml']
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with: { version: 3.4.0 }
+      - name: 점검
+        run: |
+          supabase link --project-ref "$PROJECT_ID" >/dev/null
+          URL="https://$PROJECT_ID.supabase.co"
+          J=$(supabase projects api-keys -o json)
+          echo "키 종류:"; echo "$J" | jq -c '[.. | objects | select(.api_key?) | {name, type, len: (.api_key|length), pre: (.api_key[0:12])}]'
+          echo "--- 앱 config.js"; curl -s https://m9908049.github.io/geunmupyo/config.js | sed -E "s/(key: ')(.{14}).*'/\1\2…'/"
+          KEY=$(curl -s https://m9908049.github.io/geunmupyo/config.js | sed -nE "s/.*key: '([^']+)'.*/\1/p")
+          echo "--- status"; curl -s -w " [%{http_code}]\n" -X POST "$URL/functions/v1/admin-users" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"action":"status"}'
+          echo "--- bootstrap 형식오류 테스트(계정 안 만들어짐)"; curl -s -w " [%{http_code}]\n" -X POST "$URL/functions/v1/admin-users" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"action":"bootstrap","emp_no":"","name":"","pin":"1"}'
+          echo "--- dispatch GET"; curl -s -w " [%{http_code}]\n" "$URL/functions/v1/dispatch" | cut -c1-80
+          echo "--- REST staff (anon)"; curl -s -w " [%{http_code}]\n" "$URL/rest/v1/staff?select=id" -H "apikey: $KEY" -H "Authorization: Bearer $KEY"
+          echo "--- auth settings"; curl -s -w " [%{http_code}]\n" "$URL/auth/v1/settings" -H "apikey: $KEY" | cut -c1-400
+          echo "--- CORS preflight"; curl -s -o /dev/null -D - -X OPTIONS "$URL/functions/v1/admin-users" -H "Origin: https://m9908049.github.io" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: apikey,authorization,content-type" | grep -i -E "^HTTP|access-control"
