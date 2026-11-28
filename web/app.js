@@ -226,13 +226,13 @@ async function showLogin() {
     <h3>로그인</h3>
     <form id="lf">
       <label>사번</label><input id="emp" autocomplete="username" autocapitalize="off" required>
-      <label>PIN (숫자 6자리)</label><input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" required>
+      <label>PIN (숫자 6자리 · 처음에는 0+사번)</label><input id="pin" type="password" maxlength="6" autocomplete="current-password" autocapitalize="characters" required>
       <button class="b full">로그인</button>
     </form>
     <p class="muted">PIN을 잊었으면 관리자에게 초기화를 요청하세요.</p></div>`;
   $('#lf').onsubmit = async (e) => {
     e.preventDefault(); const btn = $('#lf button'); busy(btn, true);
-    const { data, error } = await sb.auth.signInWithPassword({ email: EMAIL($('#emp').value), password: $('#pin').value });
+    const { data, error } = await sb.auth.signInWithPassword({ email: EMAIL($('#emp').value), password: $('#pin').value.trim().toUpperCase() });
     busy(btn, false);
     if (error) return toast('사번 또는 PIN이 올바르지 않습니다');
     afterLogin(data.user);
@@ -829,16 +829,19 @@ async function aImport() {
           근무 ${data.shifts.length}건: ${Object.entries(data.counts).map(([k, n]) => `${esc(k)} ${n}`).join(', ')}<br>
           병동채혈 순번 ${data.queues.length}일</div>
           ${unknown.length ? `<p class="notice">근무유형에 없는 코드: <b>${unknown.map(esc).join(', ')}</b> — 관리 → 근무유형에서 먼저 추가하세요. (추가하지 않으면 해당 근무는 빠집니다)</p>` : ''}
-          <label>새 직원 계정의 처음 PIN (숫자 6자리, 모두 같음 — 첫 로그인 때 본인이 바꾸게 됩니다)</label>
-          <input id="lpin" inputmode="numeric" maxlength="6">
+          <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lemp" style="width:auto" checked> 처음 PIN = 0 + 사번 (예: 사번 01580 → 001580)</label>
+          <label>또는 모두 같은 처음 PIN (숫자 6자리)</label>
+          <input id="lpin" inputmode="numeric" maxlength="6" placeholder="위 체크를 끄면 입력">
+          <p class="muted">어느 쪽이든 첫 로그인 때 본인 PIN으로 바꾸게 됩니다.</p>
           <button class="b full" id="lgo">가져오기</button>`;
         $('#lgo', v).onclick = async (ev) => {
           const pin = $('#lpin', v).value;
-          if (!/^\d{6}$/.test(pin)) return toast('처음 PIN은 숫자 6자리입니다');
+          const fromEmp = $('#lemp', v).checked;
+          if (!fromEmp && !/^\d{6}$/.test(pin)) return toast('처음 PIN은 숫자 6자리입니다');
           if (!confirm(`${data.from} ~ ${data.to} 근무를 새로 넣습니다. 진행할까요?`)) return;
           busy(ev.target, true);
           try {
-            const res = await fnCall('admin-users', { action: 'import', pin, staff: data.staff, shifts: data.shifts, queues: data.queues, from: data.from, to: data.to });
+            const res = await fnCall('admin-users', { action: 'import', pin, pin_from_emp: fromEmp, staff: data.staff, shifts: data.shifts, queues: data.queues, from: data.from, to: data.to });
             await loadBase();
             $('#lprev', v).innerHTML = `<div class="notice ok">완료: 계정 ${res.created}명 생성, 근무 ${res.shifts}건, 병동채혈 순번 ${res.queue}건
               ${res.failed.length ? `<br>계정 실패: ${res.failed.map(esc).join(', ')}` : ''}${res.unknown.length ? `<br>빠진 코드: ${res.unknown.map(esc).join(', ')}` : ''}</div>`;

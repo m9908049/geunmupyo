@@ -14,10 +14,10 @@ Deno.serve(async (req) => {
 
   if (action === "status") return json({ needsBootstrap: (count ?? 0) === 0 });
 
-  async function createUser(emp: string, name: string, pin: string, role: string, bloodOrder: number | null) {
+  async function createUser(emp: string, name: string, pin: string, role: string, bloodOrder: number | null, initialPin = false) {
     if (!EMP_RE.test(emp ?? "")) throw new Error("사번은 영문/숫자로 입력하세요");
     if (!name?.trim()) throw new Error("이름을 입력하세요");
-    if (!PIN_RE.test(pin ?? "")) throw new Error("PIN은 숫자 6자리입니다");
+    if (initialPin ? !/^[A-Za-z0-9]{6}$/.test(pin ?? "") : !PIN_RE.test(pin ?? "")) throw new Error("PIN은 숫자 6자리입니다");
     const { data, error } = await sb.auth.admin.createUser({
       email: empEmail(emp), password: pin, email_confirm: true, user_metadata: { emp_no: emp, name },
     });
@@ -35,7 +35,9 @@ Deno.serve(async (req) => {
   // 기존 근무표 프로그램 데이터 가져오기
   // body: { pin, staff:[{emp_no,name,active}], shifts:[{date,code,emp_no}], queues:[{date,list:[emp_no]}], from, to }
   async function importData(b: any) {
-    if (!PIN_RE.test(b.pin ?? "")) throw new Error("처음 PIN은 숫자 6자리입니다");
+    // pin_from_emp: 처음 PIN = 사번 앞에 0을 붙여 6자리 (예: 01580 → 001580, 09A06 → 009A06)
+    const pinOf = (emp: string) => b.pin_from_emp ? String(emp).toUpperCase().padStart(6, "0") : b.pin;
+    if (!b.pin_from_emp && !PIN_RE.test(b.pin ?? "")) throw new Error("처음 PIN은 숫자 6자리입니다");
     const { data: existing } = await sb.from("staff").select("id,emp_no,name");
     const byEmp = new Map((existing ?? []).map((s) => [s.emp_no, s.id]));
     let created = 0;
@@ -43,7 +45,7 @@ Deno.serve(async (req) => {
     for (const st of b.staff ?? []) {
       if (byEmp.has(st.emp_no)) continue;
       try {
-        const id = await createUser(st.emp_no, st.name, b.pin, "staff", null);
+        const id = await createUser(st.emp_no, st.name, pinOf(st.emp_no), "staff", null, true);
         await sb.from("staff").update({ must_change_pin: true, active: st.active !== false }).eq("id", id);
         byEmp.set(st.emp_no, id);
         created++;
