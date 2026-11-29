@@ -101,9 +101,12 @@
   // 4) 게시·가져오기 (프로그램의 [12 앱·서버 연동]에서 사용)
   async function ensureAccounts(list) {
     const { data: have } = await sb.from('staff').select('emp_no,name');
+    const emps = new Set((have || []).map((s) => String(s.emp_no || '').toUpperCase()));
     const names = new Set((have || []).map((s) => s.name));
-    const add = (list || []).filter((s) => s.id && s.name && !names.has(s.name)).map((s) => ({ emp_no: String(s.id).trim(), name: s.name, active: true }));
-    if (!add.length) return 0;
+    const add = (list || [])
+      .filter((s) => s.id && s.name && s.active !== false && !emps.has(String(s.id).trim().toUpperCase()) && !names.has(s.name))
+      .map((s) => ({ emp_no: String(s.id).trim(), name: s.name, active: true }));
+    if (!add.length) return { created: 0, failed: [] };
     const { data: { session } } = await sb.auth.getSession();
     const r = await fetch(`${FN}/admin-users`, {
       method: 'POST',
@@ -112,7 +115,7 @@
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.error) throw new Error('직원 계정 만들기 실패: ' + (j.error || r.status));
-    return j.created || 0;
+    return { created: j.created || 0, failed: j.failed || [] };
   }
   const ping = () => fetch(`${FN}/dispatch`, { method: 'POST', headers: { apikey: C.key, Authorization: 'Bearer ' + C.key } }).catch(() => {});
 
@@ -130,11 +133,18 @@
       }
       if (action === 'publish') {
         const p = data.data;
-        const created = await ensureAccounts(p.staff);
+        // 직원명단(기본 명단) 전체를 앱과 맞춤: 계정 만들기 → 이름·사용 여부 맞추기 → 근무 게시
+        const roster = p.roster || p.staff || [];
+        const acc = await ensureAccounts(roster);
+        const { data: rs, error: re } = await sb.rpc('sync_roster', {
+          p: roster.map((s) => ({ emp: String(s.id || '').trim(), name: s.name, active: s.active !== false })),
+        });
+        if (re) throw new Error('직원명단 맞추기 실패: ' + re.message);
         const { data: j, error } = await sb.rpc('publish_schedule_v2', { p });
         if (error) throw new Error(error.message);
         ping();
-        return { ...j, created };
+        const noEmp = roster.filter((s) => s.name && s.active !== false && !String(s.id || '').trim()).map((s) => s.name);
+        return { ...j, created: acc.created, accFailed: acc.failed, roster: rs, noEmp };
       }
       throw new Error('알 수 없는 요청: ' + action);
     },
@@ -144,6 +154,6 @@
   cloud(serverAt ? '서버와 연결됨' : '서버에 아직 데이터 없음');
   closeOverlay();
   const sc = document.createElement('script');
-  sc.src = 'program.js?v=3';
+  sc.src = 'program.js?v=4';
   document.body.appendChild(sc);
 })();

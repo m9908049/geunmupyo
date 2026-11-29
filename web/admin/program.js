@@ -2296,7 +2296,7 @@ function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('kumc-d
 async function idbGet(k){try{const db=await idbOpen();return await new Promise(res=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch(e){return null}}
 async function idbSet(k,v){try{const db=await idbOpen();return await new Promise(res=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res(true);t.onerror=()=>res(false)})}catch(e){return false}}
 function autoSupported(){return typeof window.showDirectoryPicker==='function'}
-function pubSig(p){return strHash(JSON.stringify({d:p.duties,c:p.changes,l:p.leaves,i:p.included,s:p.staff,w:p.ward}))}
+function pubSig(p){return strHash(JSON.stringify({d:p.duties,c:p.changes,l:p.leaves,i:p.included,s:p.staff,w:p.ward,r:p.roster,g:p.wardGroup}))}
 function strHash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return String(h>>>0)}
 async function autoConnect(){
   if(!autoSupported())throw new Error('이 브라우저는 폴더 자동 연결을 지원하지 않습니다. 크롬(또는 엣지) 최신 버전에서 열어 주세요.');
@@ -2361,6 +2361,7 @@ function buildPublishPayload(){
     period:{start:sc.startDate,end:sc.endDate},
     dates:sc.dates.map(x=>({key:x.key,dow:x.dow,isHoliday:!!x.isHoliday,reg:!!x.registeredHoliday})),
     staff:scheduleStaffList().map(s=>({name:s.name,id:String(s.id||''),contractEnd:s.contractEnd||'',dutyStart:s.dutyStart||''})),
+    roster:(state.staff||[]).map(s=>({name:s.name,id:String(s.id||'').trim(),active:s.active!==false})),
     duties:sc.duties,removedByLeave:removed,
     ward:{order,need,ineligible:inelig},weekdayDTargets:dTargets,
     rules:{nightNextDayOff:rules.nightNextDayOff!==false},
@@ -2377,7 +2378,7 @@ async function publishToServer(opts={}){
   payload.setBaseline=opts.auto?false:!!document.getElementById('syncBaseline')?.checked;
   const j=await syncCall('publish',{data:payload});
   {const c=syncConf();if(payload.setBaseline)c.baselineVersion=payload.versionId||'';c.autoPubSig=pubSig(payload);saveSyncConf(c)}
-  const msg=`게시: ${payload.period.start}~${payload.period.end} · ${payload.staff.length}명 · 근무 ${j.shifts}건 · 변경 알림 ${j.notified}명${j.unknown&&j.unknown.length?` · 앱 근무유형에 없는 코드: ${j.unknown.join(', ')}`:''}${j.missing&&j.missing.length?` · 앱 계정 없음: ${j.missing.join(', ')}`:''}`;
+  const msg=`게시: ${payload.period.start}~${payload.period.end} · ${payload.staff.length}명 · 근무 ${j.shifts}건 · 변경 알림 ${j.notified}명${j.unknown&&j.unknown.length?` · 앱 근무유형에 없는 코드: ${j.unknown.join(', ')}`:''}${j.missing&&j.missing.length?` · 앱 계정 없음: ${j.missing.join(', ')}`:''}${j.created?` · 새 앱 계정 ${j.created}명`:''}${j.noEmp&&j.noEmp.length?` · 사번 없어 앱에 못 넣음: ${j.noEmp.join(', ')}`:''}${j.accFailed&&j.accFailed.length?` · 계정 실패: ${j.accFailed.join(', ')}`:''}${j.roster&&j.roster.deactivated?` · 앱 미사용 처리 ${j.roster.deactivated}명`:''}`;
   syncLog(msg);const c=syncConf();c.lastPublish=new Date().toISOString();saveSyncConf(c);
   audit('앱 연동',msg);saveState();
   return msg;
