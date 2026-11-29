@@ -1339,11 +1339,43 @@ function phlebotomyApprovalSheets(){
   const chunks=[];for(let i=0;i<state.schedule.dates.length;i+=datesPerPage)chunks.push(state.schedule.dates.slice(i,i+datesPerPage));
   return chunks.map((ds,page)=>`<article class="approval-sheet phlebotomy-sheet" style="${documentStyle('approval')}"><div class="approval-title">채 혈 근 무 표</div><div class="approval-meta period-only"><span>${dateLabel(ds[0].key)} ~ ${dateLabel(ds.at(-1).key)}${chunks.length>1?` · ${page+1}/${chunks.length}`:''}</span></div><table class="approval-table"><thead><tr><th style="width:11mm">일자</th><th style="width:8mm">요일</th>${Array.from({length:displayCount},(_,i)=>`<th>${i+1}</th>`).join('')}</tr></thead><tbody>${ds.map(x=>{const list=state.schedule.wardPhlebotomy[x.key]||[],regHol=isRegisteredHoliday(x),dowClass=regHol?'registered-holiday':x.dow===0?'sun':x.dow===6?'sat':'';return `<tr class="${regHol?'registered-holiday':''}"><td>${x.key.slice(5).replace('-','/')}</td><td class="${dowClass}">${x.dayName}</td>${Array.from({length:displayCount},(_,i)=>`<td style="${!regHol&&!x.isHoliday&&((['월','목'].includes(x.dayName)&&i<scheduleRules.wardPhlebotomyMonThu)||(['화','수','금'].includes(x.dayName)&&i<scheduleRules.wardPhlebotomyTueWedFri))?'background:#dff1df':''}">${esc(list[i]||'')}</td>`).join('')}</tr>`}).join('')}</tbody></table>${approvalNote('phlebotomyApprovalNoteEnabled','phlebotomyApprovalNote')}</article>`).join('');
 }
-function renderApproval(){
+function renderApprovalCore(){
   if(!state.schedule)return viewHeader('결재문서','제공된 견본의 야간·휴일·채혈 서식을 화면과 인쇄로 만듭니다.',`<button class="btn primary" data-action="generate">먼저 근무표 생성</button>`)+`<section class="card">${empty('근무표를 먼저 생성하세요.')}</section>`;
   return viewHeader('결재문서','야간근무·휴일근무·채혈근무 결재안을 생성했습니다.',`<button class="btn" data-action="export-approval">엑셀 내보내기</button><button class="btn success" data-action="export-design-excel">디자인 엑셀</button><button class="btn primary" data-action="print">인쇄 / PDF</button>`)+`<section class="card no-print"><div class="notice good">등록된 휴일은 연두색 음영으로 표시되며, 대직 로직으로 투입된 근무자의 이름은 <strong class="sub-person">진한 파란색</strong>으로 표시됩니다. <strong>디자인 엑셀</strong>을 누르면 야간근무표와 휴일근무표가 PDF 양식(음영·배치·색상) 그대로 엑셀 파일로 저장됩니다.</div></section><div class="print-host">${nightApprovalSheets()}${holidayApprovalSheets()}${phlebotomyApprovalSheets()}</div>`;
 }
 
+/* ── 발표 기준 결재문서: 사전변경만 반영 + 발표 당시 조편성(병동채혈 순서) ── */
+function publishedSnap(create){
+  const sc=state.schedule;if(!sc)return null;const vid=sc.versionId||'v';
+  state.publishedSnapshot=state.publishedSnapshot||{};
+  if(!state.publishedSnapshot[vid]&&create){
+    state.publishedSnapshot[vid]={at:new Date().toISOString(),groups:{'병동채혈조':[...(state.groups['병동채혈조']||[])]},offsets:{'병동채혈조':(state.offsets||{})['병동채혈조']||0},leaveIds:(state.leaves||[]).map(l=>l.id)};
+    saveState();
+  }
+  return state.publishedSnapshot[vid]||null;
+}
+function withPublished(fn){
+  const sc=state.schedule;if(!sc)return fn();
+  const snap=publishedSnap(true);
+  const saved={schedule:sc,changes:state.changes,leaves:state.leaves,groups:state.groups,offsets:state.offsets};
+  try{
+    state.schedule=structuredClone(sc);
+    state.changes=(saved.changes||[]).filter(c=>c.preChange);
+    const keep=new Set((snap&&snap.leaveIds)||[]);
+    state.leaves=(saved.leaves||[]).filter(l=>keep.has(l.id));
+    if(snap){state.groups={...saved.groups,...snap.groups};state.offsets={...(saved.offsets||{}),...snap.offsets}}
+    reapplyChangesToSchedule();
+    return fn();
+  }finally{state.schedule=saved.schedule;state.changes=saved.changes;state.leaves=saved.leaves;state.groups=saved.groups;state.offsets=saved.offsets}
+}
+function renderApproval(){
+  const snap=publishedSnap(false);
+  const note=`<section class="card no-print"><div class="notice">이 결재문서는 <strong>발표 기준</strong>입니다 — 사전변경만 반영되고, 병동채혈은 발표 당시 조편성 순서로 고정됩니다. 이후 근무변경·휴가·조편성 변경은 앱과 [근무표]·[당직근태보고서]에만 반영됩니다.${snap?` (발표 기준 저장: ${new Date(snap.at).toLocaleString('ko-KR')})`:''}
+    <button class="btn" data-action="reset-published" style="margin-left:8px">현재 조편성으로 발표 기준 다시 저장</button></div></section>`;
+  const html=withPublished(renderApprovalCore);
+  const i=html.indexOf('<section');return i<0?html+note:html.slice(0,i)+note+html.slice(i);
+}
+function exportApproval(){return withPublished(exportApprovalCore)}
 function reportCode(duty,dateInfo){
   const c={...DEFAULT_RULES,...(state.rules||{})},regHol=isRegisteredHoliday(dateInfo);
   if(['A','B1','B2'].includes(duty))return c.attendanceCodeWeekendDay;
@@ -1720,7 +1752,7 @@ function exportDesignApprovalExcel(){
   downloadBlob(blob,`디자인_결재근무표_${state.settings.startDate}_${state.settings.endDate}.xls`);
   toast('디자인 엑셀(야간·휴일근무표) 저장을 시작했습니다.');
 }
-function exportApproval(){if(!state.schedule)return;const wb=XLSX.utils.book_new();
+function exportApprovalCore(){if(!state.schedule)return;const wb=XLSX.utils.book_new();
   const nightDoc=documentSettings('night'),night=[[nightDoc.left,documentNumber('night',state.settings.startDate.slice(0,7))],['야간근무표'],[`기간: ${dateLabel(state.settings.startDate)} ~ ${dateLabel(state.settings.endDate)}`],[],['일자','요일','N1','N2']];state.schedule.dates.forEach(x=>{const n=findDutyNames(x.key,['N1','N2']);night.push([x.key,x.dayName,n.N1,n.N2])});if(state.rules.nightGuideEnabled&&String(state.rules.nightGuideText||'').trim())night.push([],['안내문',state.rules.nightGuideText]);night.push([],['부팀장 (서명)',state.settings.approvers.deputy,'기사장 (서명)',state.settings.approvers.chief,'과장 (서명)',state.settings.approvers.manager]);XLSX.utils.book_append_sheet(wb,aoaSheet(night,[11,7,12,12,10,14]),'야간근무');
   const holidayDoc=documentSettings('holiday'),hol=[[holidayDoc.left,documentNumber('holiday',state.settings.startDate.slice(0,7))],['휴일근무표'],[`기간: ${dateLabel(state.settings.startDate)} ~ ${dateLabel(state.settings.endDate)}`],[],['일자','요일',...DUTY_ORDER.slice(2)]];state.schedule.dates.filter(x=>x.dow===0||x.dow===6||isRegisteredHoliday(x)).forEach(x=>{const n=findDutyNames(x.key,DUTY_ORDER.slice(2));hol.push([x.key,x.dayName,...DUTY_ORDER.slice(2).map(d=>n[d]||'')])});if(state.rules.holidayGuideEnabled&&String(state.rules.holidayGuideText||'').trim())hol.push([],['안내문',state.rules.holidayGuideText]);hol.push([],['부팀장 (서명)',state.settings.approvers.deputy,'기사장 (서명)',state.settings.approvers.chief,'과장 (서명)',state.settings.approvers.manager]);XLSX.utils.book_append_sheet(wb,aoaSheet(hol,[13,7,...DUTY_ORDER.slice(2).map(()=>12)]),'휴일근무');
   const displayCount=Math.max(1,Number((state.schedule.rules||state.rules||DEFAULT_RULES).wardPhlebotomyMax)||15),ph=[['채혈근무표'],[`${state.settings.startDate} ~ ${state.settings.endDate}`],[],['일자','요일',...Array.from({length:displayCount},(_,i)=>i+1)]];state.schedule.dates.forEach(x=>ph.push([x.key,x.dayName,...(state.schedule.wardPhlebotomy[x.key]||[])]));if(state.rules.phlebotomyApprovalNoteEnabled&&String(state.rules.phlebotomyApprovalNote||'').trim())ph.push([],['하단 멘트',state.rules.phlebotomyApprovalNote]);XLSX.utils.book_append_sheet(wb,aoaSheet(ph,[13,7,...Array(displayCount).fill(11)]),'채혈근무');addChangeSheet(wb);addReplacementSheet(wb);writeWorkbook(wb,`결재용_근무표_${state.settings.startDate}_${state.settings.endDate}.xlsx`)}
@@ -2075,7 +2107,7 @@ function bindView(){bindPersonComboEvents();if(bindView.bound)return;bindView.bo
     if(action==='generate'){if(generateSchedule()){state.ui.view='schedule';render()}return}
     if(action==='night-pair-edit'){openNightPairEditor();return}
     if(action==='advance-rotation'){advanceRotation(1);return}if(action==='rotation-undo'){if(state.settings.round>0)advanceRotation(-1);else toast('첫 순번입니다.');return}
-    if(action==='export-backup'){exportBackup();return}if(action==='export-schedule'){exportSchedule();return}if(action==='export-approval'){exportApproval();return}if(action==='export-design-excel'){exportDesignApprovalExcel();return}if(action==='export-attendance'){exportAttendance();return}if(action==='export-history'){exportHistory();return}if(action==='print'){window.print();return}
+    if(action==='export-backup'){exportBackup();return}if(action==='export-schedule'){exportSchedule();return}if(action==='export-approval'){exportApproval();return}if(action==='export-design-excel'){withPublished(exportDesignApprovalExcel);return}if(action==='reset-published'){if(!confirm('현재 조편성 순서와 휴가를 발표 기준으로 다시 저장할까요? (결재문서의 병동채혈이 바뀝니다)'))return;const vid=state.schedule?.versionId||'v';if(state.publishedSnapshot)delete state.publishedSnapshot[vid];publishedSnap(true);render();return}if(action==='export-attendance'){exportAttendance();return}if(action==='export-history'){exportHistory();return}if(action==='print'){window.print();return}
     if(action==='rules-reset'){if(await confirmBox('편성 로직 기본값 복원','편성 로직과 문서 표시 설정을 초기 기본값으로 되돌립니다.','복원')){state.rules=structuredClone(DEFAULT_RULES);clearGenerated('편성 로직 기본값 복원');saveState();render()}return}
     if(action==='staff-add'){state.staff.push({id:'',name:`신규직원${state.staff.length+1}`,dutyStart:'',contractEnd:'',active:true});clearGenerated('직원 추가');saveState();render();return}
     const sr=btn.closest('[data-staff-row]');if(sr){const i=Number(sr.dataset.staffRow);if(action==='staff-up')swapStaff(i,-1);if(action==='staff-down')swapStaff(i,1);if(action==='staff-delete'){const s=state.staff[i];if(await confirmBox('직원 삭제',`${esc(s.name)} 직원을 명단과 모든 조에서 삭제합니다.`,'삭제')){state.staff.splice(i,1);Object.keys(state.groups).forEach(k=>state.groups[k]=state.groups[k].filter(n=>n!==s.name));state.changes=state.changes.filter(c=>c.exclude!==s.name&&c.include!==s.name);clearGenerated('직원 삭제');audit('직원 삭제',s.name);saveState();render()}}return}
