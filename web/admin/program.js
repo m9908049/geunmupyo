@@ -2333,7 +2333,7 @@ function buildPublishPayload(){
     ward:{order,need,ineligible:inelig},weekdayDTargets:dTargets,
     rules:{nightNextDayOff:rules.nightNextDayOff!==false},
     guide:rules.holidayGuideText||'',
-    wardList:sc.wardPhlebotomy||{},
+    wardList:sc.wardPhlebotomy||{},wardGroup:effectiveGroup('병동채혈조'),
     changes:(state.changes||[]).filter(c=>c.applied&&c.date).map(c=>({id:c.id,date:c.date,duty:c.duty||'',exclude:c.exclude||'',include:c.include||'',reason:c.reason||'',srvId:c.srvId||'',preChange:!!c.preChange,createdAt:c.createdAt||''})),
     leaves:activeLeaves().map(l=>({id:l.id,name:l.name,start:l.start,end:leaveEnd(l),type:l.type||'연차',reason:l.reason||'',srvId:l.srvId||''})),
     included:{changes:(state.changes||[]).filter(c=>c.srvId).map(c=>c.srvId),leaves:(state.leaves||[]).filter(l=>l.srvId).map(l=>l.srvId)},
