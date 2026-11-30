@@ -564,9 +564,9 @@ async function vSwap() {
     return '';
   };
   const printable = (r) => !['canceled', 'rejected_target', 'rejected_admin'].includes(r.status);
-  const printBtn = (x) => x.date === x.r.give_date && printable(x.r)
+  const printBtn = (x) => isAdmin() && x.date === x.r.give_date && printable(x.r)
     ? `<label style="display:inline-flex;gap:4px;align-items:center;margin:0 6px 0 0;font-size:13px"><input type="checkbox" data-pick="${x.r.id}" style="width:auto;margin:0"> 선택</label><button class="b sec sm" data-print="${x.r.id}">출력</button>` : '';
-  const pickBar = (scope, n) => n ? `<div class="row" style="margin:4px 0 8px;flex-wrap:wrap;gap:6px"><button class="b sec sm" data-pickall="${scope}">승인된 건 모두 선택</button><button class="b sec sm" data-pickclear>선택 해제</button><span class="grow"></span><button class="b sm" data-printsel>선택한 신청서 출력 (<span class="pickn">0</span>)</button></div>` : '';
+  const pickBar = (scope, n) => isAdmin() && n ? `<div class="row" style="margin:4px 0 8px;flex-wrap:wrap;gap:6px"><button class="b sec sm" data-pickall="${scope}">승인된 건 모두 선택</button><button class="b sec sm" data-pickclear>선택 해제</button><span class="grow"></span><button class="b sm" data-printsel>선택한 신청서 출력 (<span class="pickn">0</span>)</button></div>` : '';
   const myRows = swapRows(list.filter((r) => r.requester_id === S.me.id || r.target_id === S.me.id), (x) => x.r.status !== 'pending_target' || x.r.target_id !== S.me.id);
   let adminCard = '';
   if (isAdmin()) {
