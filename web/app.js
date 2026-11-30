@@ -543,7 +543,7 @@ function swapRowHtml(x, btns) {
   const nm = (id) => id === S.me.id ? `<b>${esc(nameOf(id))}</b>` : esc(nameOf(id));
   return `<div class="day"><div class="d ${dayClass(x.date)}">${kd(x.date)}</div><div class="grow">
     <span class="chip" style="background:${typeOf(x.type).color}">${esc(x.type)}</span> ${nm(x.from)} → ${nm(x.to)}
-    <div class="row" style="margin-top:4px"><span class="badge s-${r.status}">${STATUS[r.status]}</span>
+    <div class="row" style="margin-top:4px"><span class="badge s-${r.status}">${STATUS[r.status]}</span>${isAdmin() && r.printed_at && x.date === r.give_date ? `<span class="badge" data-unprint="${r.id}" title="누르면 출력 표시 해제" style="background:#E1F5EE;color:#0F6E56;cursor:pointer">출력됨 ${new Date(r.printed_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>` : ''}
       <span class="muted">${r.source ? esc(r.source) : new Date(r.created_at).toLocaleDateString('ko-KR') + ' 신청'}${r.reason && !/^맞교환|^근무변경/.test(r.reason) ? ' · ' + esc(r.reason) : ''}</span>
       <span class="grow"></span>${btns || ''}</div></div></div>`;
 }
@@ -595,6 +595,10 @@ async function vSwap() {
         $$('[data-pick]', card).forEach((c) => { const r = list.find((x) => x.id === Number(c.dataset.pick)); if (r && r.status === 'approved') picked.add(r.id); });
         sync();
       });
+      $$('[data-unprint]', v).forEach((b) => b.onclick = async () => {
+        if (!confirm('「출력됨」 표시를 해제할까요?')) return;
+        try { await rpc('mark_swaps_printed', { p_ids: [Number(b.dataset.unprint)], p_done: false }); render(); } catch (e) { toast(errText(e)); }
+      });
       $$('[data-pickclear]', v).forEach((b) => b.onclick = () => { picked.clear(); sync(); });
       $$('[data-printsel]', v).forEach((b) => b.onclick = () => {
         if (!picked.size) return toast('출력할 신청서를 선택하세요');
@@ -627,7 +631,7 @@ async function newSwapSheet() {
     <select id="tgt" required><option value="">선택하세요</option>${others.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
     <label>맞교환 (상대방 근무를 내가 대신 할 때)</label>
     <select id="take"><option value="">맞교환 없음 (근무만 넘김)</option></select>
-    <label>사유 (선택)</label><select id="rsnPick"><option value="">저장된 사유 불러오기</option>${REASON_PRESETS.map((x) => `<option>${esc(x)}</option>`).join('')}</select>
+    <label>당직 변경 사유 (필수)</label><select id="rsnPick"><option value="">저장된 사유 불러오기</option>${REASON_PRESETS.map((x) => `<option>${esc(x)}</option>`).join('')}</select>
     <textarea id="rsn" maxlength="300" rows="2" style="margin-top:6px"></textarea>
     ${sigBlock('sg1')}
     <button class="b full">신청하기</button><button class="b sec full" type="button" data-close>닫기</button></form>`,
@@ -643,6 +647,7 @@ async function newSwapSheet() {
     $('#sf', el).onsubmit = async (e) => {
       e.preventDefault();
       if (!$('#tgt', el).value) return toast('상대방을 선택하세요');
+      if (!$('#rsn', el).value.trim()) { $('#rsn', el).focus(); return toast('당직 변경 사유를 입력하세요'); }
       if (pad.isEmpty()) return toast('사인을 해주세요');
       const btn = $('#sf button.b:not(.sec)', el); busy(btn, true);
       try {
@@ -993,8 +998,12 @@ function printSwaps(sel, all) {
   const reqIds = [...new Set(sel.filter((r) => !mateIds.has(r.id)).sort((a, b) => a.give_date.localeCompare(b.give_date)).map((r) => r.requester_id))];
   const first = staffOf(reqIds[0]);
   const applicant = `${first.name || ''}${first.emp_no ? `(${first.emp_no})` : ''}${reqIds.length > 1 ? ` 외 ${reqIds.length - 1}명` : ''}`;
-  const reasons = [...new Set(sel.map((r) => String(r.reason || '').trim()).filter((x) => x && !/^(근무변경|맞교환)/.test(x)))];
-  const reason = reasons.join(' / ');
+  // 사유: 모두 같으면 한 줄, 다르면 신청자별로 나열
+  const realReason = (r) => { const x = String(r.reason || '').trim(); return x && !/^(근무변경|맞교환)$/.test(x) ? x : ''; };
+  const main = sel.filter((r) => !mateIds.has(r.id)).sort((a, b) => a.give_date.localeCompare(b.give_date));
+  const uniq = [...new Set(main.map(realReason).filter(Boolean))];
+  const reason = uniq.length <= 1 ? (uniq[0] || '')
+    : main.filter((r) => realReason(r)).map((r) => `· ${kd(r.give_date)} ${nameOf(r.requester_id)} : ${realReason(r)}`).join('\n');
   const submit = ymd(); // 제출일자·문서번호 = 인쇄하는 날짜
   const docNo = cf.docno.replace(/yy/g, String(submit.y).slice(-2)).replace(/mm/g, submit.m).replace(/dd/g, submit.d);
   // 결재: 선택한 건을 승인한 사람 (여럿이면 가장 최근), 없으면 현재 부팀장·기사장
@@ -1030,7 +1039,19 @@ function printSwaps(sel, all) {
   const imgs = [...document.querySelectorAll('#print img')];
   Promise.all(imgs.map((im) => (im.complete && im.naturalWidth ? Promise.resolve() : new Promise((ok) => { im.onload = im.onerror = ok; }))))
     .then(() => Promise.all(imgs.map((im) => (im.decode ? im.decode().catch(() => {}) : null))))
-    .then(() => setTimeout(() => window.print(), 100));
+    .then(() => setTimeout(() => {
+      let fired = false;
+      const after = () => {
+        window.removeEventListener('afterprint', after);
+        if (fired) return; fired = true;
+        setTimeout(async () => {
+          if (!isAdmin() || !confirm('출력이 완료되었나요?\n완료됐으면 [확인]을 눌러 「출력됨」으로 표시합니다.')) return;
+          try { await rpc('mark_swaps_printed', { p_ids: sel.map((r) => r.id), p_done: true }); toast('출력됨으로 표시했습니다'); render(); } catch (e) { toast(errText(e)); }
+        }, 300);
+      };
+      window.addEventListener('afterprint', after);
+      window.print();
+    }, 100));
 }
 
 boot();
