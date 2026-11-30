@@ -35,6 +35,7 @@ const canApprove = (r) => {
   if (r.status === 'pending_admin2') return S.me.role === 'approver2';
   return false;
 };
+const canDecideCancel = () => !!S.me && (['approver1', 'approver2'].includes(S.me.role) || (S.me.role === 'writer' && !hasRole('approver1')));
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const STATUS = {
@@ -141,7 +142,7 @@ async function refreshCounts() {
   if (!S.me) return;
   const sw = await getSwaps(120).catch(() => []);
   S.counts.swap = sw.filter((r) => r.status === 'pending_target' && r.target_id === S.me.id).length;
-  S.counts.admin = isAdmin() ? sw.filter(canApprove).length : 0;
+  S.counts.admin = isAdmin() ? sw.filter(canApprove).length + (canDecideCancel() ? sw.filter((r) => r.status === 'approved' && r.cancel_req_at).length : 0) : 0;
   renderTabs();
 }
 
@@ -588,6 +589,13 @@ async function vSwap() {
   const cancelBtn = (x) => {
     if (x.date !== x.r.give_date) return '';
     if (PENDING.includes(x.r.status) && (x.r.requester_id === S.me.id || isAdmin())) return `<button class="b sec sm" data-cancel="${x.r.id}">신청 취소</button>`;
+    if (x.r.status === 'approved' && x.r.cancel_req_at) {
+      const mine = x.r.cancel_req_by === S.me.id;
+      return `<span class="badge" style="background:#FAEEDA;color:#854F0B">취소 요청 중</span>${mine ? ` <button class="b sec sm" data-withdraw="${x.r.id}">요청 철회</button>` : ''}`;
+    }
+    if (x.r.status === 'approved' && !isAdmin()) {
+      return !x.r.source && [x.r.requester_id, x.r.target_id].includes(S.me.id) ? `<button class="b sec sm" data-cxreq="${x.r.id}">변경 취소 요청</button>` : '';
+    }
     if (x.r.status === 'approved' && isAdmin()) {
       return x.r.source
         ? `<button class="b sec sm" data-cancelprog="1" title="프로그램에서 넣은 변경">변경 취소</button>`
@@ -645,6 +653,17 @@ async function vSwap() {
         if (!ok) return;
         busy(b, true);
         try { await rpc('cancel_swap', { p_id: Number(b.dataset.cancel) }); ping(); toast('취소했습니다'); refreshCounts(); render(); } catch (e) { toast(errText(e)); busy(b, false); }
+      });
+      $$('[data-cxreq]', v).forEach((b) => b.onclick = async () => {
+        const reason = prompt('근무변경 취소 사유를 입력하세요 (필수)\n관리자가 승인하면 원래 근무로 되돌아갑니다.');
+        if (reason === null) return;
+        if (!reason.trim()) return toast('취소 사유를 입력하세요');
+        busy(b, true);
+        try { await rpc('request_cancel_swap', { p_id: Number(b.dataset.cxreq), p_reason: reason }); ping(); toast('취소를 요청했습니다. 관리자 승인 후 취소됩니다'); render(); } catch (e) { toast(errText(e)); busy(b, false); }
+      });
+      $$('[data-withdraw]', v).forEach((b) => b.onclick = async () => {
+        if (!confirm('취소 요청을 철회할까요? 근무변경은 그대로 유지됩니다.')) return;
+        try { await rpc('withdraw_cancel_swap', { p_id: Number(b.dataset.withdraw) }); toast('철회했습니다'); render(); } catch (e) { toast(errText(e)); }
       });
       $$('[data-cancelprog]', v).forEach((b) => b.onclick = () => alert('근무표 작성 프로그램에서 넣은 근무변경입니다.\n\n프로그램 [06 근무 변경]에서 이 줄을 삭제하고 저장하면, 몇 초 뒤 앱 근무표도 원래대로 돌아갑니다.'));
     },
@@ -738,6 +757,7 @@ async function aPending() {
   const mine = list.filter(canApprove);
   const others = list.filter((r) => ['pending_admin', 'pending_admin2'].includes(r.status) && !canApprove(r));
   const wait = list.filter((r) => r.status === 'pending_target');
+  const cxReq = list.filter((r) => r.status === 'approved' && r.cancel_req_at);
   const roleNote = S.me.role === 'writer' && hasRole('approver1')
     ? '<p class="muted">근무표작성자는 승인하지 않습니다. 진행 상황만 볼 수 있습니다.</p>' : '';
   const signs = (r) => `<div class="row" style="margin:6px 0">${[['신청자', r.requester_sign], ['상대자', r.target_sign], ['1차', r.approve1_sign]].filter((x) => x[1]).map(([l, src]) => `<span class="muted">${l}</span><img class="sigimg" src="${src}" alt="">`).join('')}</div>`;
@@ -748,6 +768,10 @@ async function aPending() {
   return {
     html: `<div class="card"><h3>내가 승인할 근무변경 (${mine.length})</h3>${roleNote}
       ${mine.length ? mine.map((r) => item(r, `<button class="b ok sm" data-ok="${r.id}">${r.status === 'pending_admin2' || !hasRole('approver2') ? '최종 승인' : '1차 승인'}</button><button class="b bad sm" data-no="${r.id}">반려</button>`)).join('') : '<p class="muted">없습니다.</p>'}</div>
+      <div class="card" style="${cxReq.length ? 'border-color:#EF9F27' : ''}"><h3>근무변경 취소 요청 (${cxReq.length})</h3>
+      ${cxReq.length ? cxReq.map((r) => `<div class="item"><div>${swapLine(r)}</div>
+        <div class="muted">요청: ${esc(nameOf(r.cancel_req_by))} · ${new Date(r.cancel_req_at).toLocaleDateString('ko-KR')} · 사유: ${esc(r.cancel_req_reason || '')}</div>
+        ${canDecideCancel() ? `<div class="row" style="margin-top:6px"><span class="grow"></span><button class="b ok sm" data-cxok="${r.id}">취소 승인</button><button class="b bad sm" data-cxno="${r.id}">반려</button></div>` : '<p class="muted">부팀장·기사장이 처리합니다.</p>'}</div>`).join('') : '<p class="muted">없음</p>'}</div>
       <div class="card"><h3>다른 승인 단계 진행 중 (${others.length})</h3>${others.length ? others.map((r) => item(r)).join('') : '<p class="muted">없음</p>'}</div>
       <div class="card"><h3>상대방 사인 대기 (${wait.length})</h3>
       ${wait.length ? wait.map((r) => `<div class="item">${swapLine(r)} <button class="b sec sm" data-cx="${r.id}">대신 취소</button></div>`).join('') : '<p class="muted">없음</p>'}</div>
@@ -755,6 +779,15 @@ async function aPending() {
       2차 승인: 관리자(기사장) ${S.staff.filter((x) => x.active && x.role === 'approver2').map((x) => esc(x.name)).join(', ') || '— 없음 (1차 승인이 최종 승인, 신청서 2차 칸은 비움)'}</p></div>`,
     mount: (v) => {
       $$('[data-print]', v).forEach((b) => b.onclick = () => printSwaps([list.find((r) => r.id === Number(b.dataset.print))], list));
+      $$('[data-cxok]', v).forEach((b) => b.onclick = async () => {
+        if (!confirm('취소를 승인할까요?\n근무표가 원래 근무자로 되돌아가고, 두 사람에게 알림이 갑니다.')) return;
+        busy(b, true);
+        try { await rpc('decide_cancel_swap', { p_id: Number(b.dataset.cxok), p_ok: true, p_note: null }); ping(); toast('취소했습니다. 근무표를 원래대로 되돌렸습니다'); refreshCounts(); render(); } catch (e) { toast(errText(e)); busy(b, false); }
+      });
+      $$('[data-cxno]', v).forEach((b) => b.onclick = async () => {
+        const note = prompt('반려 사유 (선택)'); if (note === null) return;
+        try { await rpc('decide_cancel_swap', { p_id: Number(b.dataset.cxno), p_ok: false, p_note: note }); ping(); toast('취소 요청을 반려했습니다'); refreshCounts(); render(); } catch (e) { toast(errText(e)); }
+      });
       $$('[data-ok]', v).forEach((b) => b.onclick = async () => {
         const r = list.find((x) => x.id === Number(b.dataset.ok)); if (!r) return;
         const final = r.status === 'pending_admin2' || !hasRole('approver2');
@@ -1051,7 +1084,7 @@ function printSwaps(sel, all) {
       <table><thead><tr><th>당직 일자</th><th>변경 전 당직자</th><th>변경 후 당직자</th><th>서명</th></tr></thead>
         <tbody>${filled.map((x) => x ? `<tr><td>${dLong(x.date)}</td><td>${esc(spaced(nameOf(x.before)))}</td><td>${esc(spaced(nameOf(x.after)))}</td><td>${img(staffSign(x.r, x.after))}</td></tr>` : '<tr><td></td><td></td><td></td><td></td></tr>').join('')}</tbody></table>
       ${note && pi === pages.length - 1 ? `<div class="note">${esc(note)}</div>` : ''}
-      <div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name || '')}</strong><span>(서명)${img(x.sign)}</span></div>`).join('')}</div>
+      ${pi === pages.length - 1 ? `<div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name || '')}</strong><span>(서명)${img(x.sign)}</span></div>`).join('')}</div>` : `<div class="note" style="text-align:right">다음 장에 계속 (${pi + 1}/${pages.length})</div>`}
       <footer><img src="form-bottom.jpg" alt="">${cf.dept ? `<span>${esc(cf.dept)}</span>` : ''}</footer></article>`;
   }).join('')}`;
   const imgs = [...document.querySelectorAll('#print img')];
