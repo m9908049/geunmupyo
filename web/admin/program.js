@@ -2296,7 +2296,7 @@ function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('kumc-d
 async function idbGet(k){try{const db=await idbOpen();return await new Promise(res=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch(e){return null}}
 async function idbSet(k,v){try{const db=await idbOpen();return await new Promise(res=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res(true);t.onerror=()=>res(false)})}catch(e){return false}}
 function autoSupported(){return typeof window.showDirectoryPicker==='function'}
-function pubSig(p){return strHash(JSON.stringify({d:p.duties,c:p.changes,l:p.leaves,i:p.included,s:p.staff,w:p.ward,r:p.roster,g:p.wardGroup}))}
+function pubSig(p){return strHash(JSON.stringify({d:p.duties,c:p.changes,l:p.leaves,i:p.included,s:p.staff,w:p.ward,r:p.roster,g:p.wardGroup,wl:p.wardList}))}
 function strHash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return String(h>>>0)}
 async function autoConnect(){
   if(!autoSupported())throw new Error('이 브라우저는 폴더 자동 연결을 지원하지 않습니다. 크롬(또는 엣지) 최신 버전에서 열어 주세요.');
@@ -2316,6 +2316,23 @@ async function autoResume(byUser){
 }
 async function autoStart(){AUTO.status='켜짐';clearInterval(AUTO.timer);await autoTick();AUTO.timer=setInterval(autoTick,120000)}
 async function writeToFolder(name,text){let fh;try{await AUTO.handle.getFileHandle(name);name=name.replace('.json','_'+Math.floor(Math.random()*900+100)+'.json')}catch(e){}fh=await AUTO.handle.getFileHandle(name,{create:true});const w=await fh.createWritable();await w.write(text);await w.close()}
+// 앱 연동용 병동채혈 명단: 현재 조편성 순서 기준.
+// 근무표 생성 뒤 들어온 직원(근무표에 근무 칸이 없음)은 평일에 정상근무(D)로 보고 포함 (휴가일은 제외).
+// 프로그램의 채혈근무표·결재문서는 sc.wardPhlebotomy를 그대로 씀 (변경 없음).
+function appWardList(sc=state.schedule){
+  const out={};if(!sc||!sc.dates)return out;
+  const rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},max=Math.max(1,Number(rules.wardPhlebotomyMax)||15);
+  const order=effectiveGroup('병동채혈조'),duties=sc.duties||{},lv=activeLeaves();
+  const onLeave=(n,k)=>lv.some(l=>l.name===n&&k>=l.start&&k<=leaveEnd(l));
+  sc.dates.forEach(x=>{
+    out[x.key]=order.filter(n=>{
+      if(!eligible(n,x.key))return false;
+      if(duties[n])return duties[n][x.key]==='D';
+      return !x.isHoliday&&!onLeave(n,x.key);
+    }).slice(0,max);
+  });
+  return out;
+}
 function publishObj(payload){return {type:'duty-publish',app:'KUMC 근무표 통합관리',version:APP_VERSION,createdAt:new Date().toISOString(),data:payload}}
 async function autoTick(){
   if(AUTO.busy||!AUTO.handle)return;AUTO.busy=true;
@@ -2366,7 +2383,7 @@ function buildPublishPayload(){
     ward:{order,need,ineligible:inelig},weekdayDTargets:dTargets,
     rules:{nightNextDayOff:rules.nightNextDayOff!==false},
     guide:rules.holidayGuideText||'',
-    wardList:sc.wardPhlebotomy||{},wardGroup:effectiveGroup('병동채혈조'),
+    wardList:appWardList(sc),wardGroup:effectiveGroup('병동채혈조'),
     changes:(state.changes||[]).filter(c=>c.applied&&c.date).map(c=>({id:c.id,date:c.date,duty:c.duty||'',exclude:c.exclude||'',include:c.include||'',reason:c.reason||'',srvId:c.srvId||'',preChange:!!c.preChange,createdAt:c.createdAt||''})),
     leaves:activeLeaves().map(l=>({id:l.id,name:l.name,start:l.start,end:leaveEnd(l),type:l.type||'연차',reason:l.reason||'',srvId:l.srvId||''})),
     included:{changes:(state.changes||[]).filter(c=>c.srvId).map(c=>c.srvId),leaves:(state.leaves||[]).filter(l=>l.srvId).map(l=>l.srvId)},
