@@ -413,9 +413,10 @@ function dayClass(d) { const w = parse(d).getDay(); return w === 0 ? 'sun' : w =
 
 async function vAll() {
   const [from, to] = monthRange(S.month);
-  const [shifts, leaves, queue, base] = await Promise.all([getShifts(from, to), getLeaves(from, to),
+  const [shifts, leaves, queue, base, ovr] = await Promise.all([getShifts(from, to), getLeaves(from, to),
     S.bloodOn ? q(sb.from('blood_queue').select('*').gte('work_date', from).lte('work_date', to).order('pos')) : [],
-    S.bloodOn ? q(sb.from('blood_base').select('*').gte('work_date', from).lte('work_date', to)) : []]);
+    S.bloodOn ? q(sb.from('blood_base').select('*').gte('work_date', from).lte('work_date', to)) : [],
+    S.bloodOn ? q(sb.from('blood_override').select('*').gte('work_date', from).lte('work_date', to)).catch(() => []) : []]);
   // 병동채혈 변동: 기준(처음 게시) 대비 빠진 사람·들어온 사람
   const bloodDiff = (day) => {
     const cur = new Set(shifts.filter((x) => x.work_date === day && typeOf(x.shift_type).is_blood).map((x) => x.staff_id));
@@ -457,7 +458,7 @@ async function vAll() {
   const wait = queue.filter((x) => x.work_date === d && !busyIds.has(x.staff_id) && !leaveIds.has(x.staff_id));
   const bd = bloodDiff(d);
   const innSet = new Set(bd.inn);
-  const why = (id) => { const l = lv.find((x) => x.staff_id === id); if (l) return l.kind; if (duty.some((x) => x.staff_id === id)) return '근무 ' + duty.filter((x) => x.staff_id === id).map((x) => x.shift_type).join('·'); return '근무변경'; };
+  const why = (id) => { const o = (ovr || []).find((x) => x.work_date === d && x.out_id === id); if (o) return '관리자 변경' + (o.note ? ': ' + o.note : ''); const l = lv.find((x) => x.staff_id === id); if (l) return l.kind; if (duty.some((x) => x.staff_id === id)) return '근무 ' + duty.filter((x) => x.staff_id === id).map((x) => x.shift_type).join('·'); return '근무변경'; };
   const pairs = [];
   for (let k = 0; k < Math.max(bd.out.length, bd.inn.length); k++) {
     const o = bd.out[k], n = bd.inn[k];
@@ -471,7 +472,8 @@ async function vAll() {
     ${blood.length ? `<div class="item"><span class="chip" style="background:${typeOf(blood[0].shift_type).color}">${esc(blood[0].shift_type)} ${blood.length}명</span>
       <div style="margin-top:4px">${blood.map((x, k) => `${k + 1}.${bloodWho(x)}`).join(' ')}</div>
       ${pairs.length ? `<div class="chg" style="margin-top:6px">채혈 변동: ${pairs.join(' · ')}</div>` : ''}
-      ${wait.length ? `<div class="muted" style="margin-top:4px">대기 순번: ${wait.map((x, k) => `${k + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''}</div>` : ''}
+      ${wait.length ? `<div class="muted" style="margin-top:4px">대기 순번: ${wait.map((x, k) => `${k + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''}
+      ${isAdmin() && d >= today() ? '<div class="row" style="margin-top:8px"><button class="b sec sm" id="bloodSub">채혈자 변경 (관리자)</button></div>' : ''}</div>` : ''}
     ${lv.length ? `<div class="item"><span class="chip leave">휴가</span> ${lv.map((l) => `${esc(nameOf(l.staff_id))}(${esc(l.kind)})`).join(', ')}</div>` : ''}
   </div>`;
   return {
@@ -482,8 +484,38 @@ async function vAll() {
     mount: (v) => {
       bindMonthBar(v, 'am');
       $$('[data-day]', v).forEach((b) => b.onclick = () => { S.selDate = b.dataset.day; render(); });
+      const bs = $('#bloodSub', v);
+      if (bs) bs.onclick = () => bloodSubSheet(d, blood, wait, lv, duty);
     },
   };
+}
+
+// 관리자: 특수한 경우 병동채혈자 직접 변경 (프로그램 연동 뒤에도 유지)
+function bloodSubSheet(d, blood, wait, lv, duty) {
+  const busyIds = new Set(blood.map((x) => x.staff_id));
+  const leaveIds = new Set(lv.map((l) => l.staff_id));
+  const waitIds = wait.map((x) => x.staff_id);
+  const others = S.staff.filter((x) => x.active && !busyIds.has(x.id) && !waitIds.includes(x.id))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const tag = (id) => leaveIds.has(id) ? ' (휴가)' : duty.some((x) => x.staff_id === id) ? ` (근무 ${duty.filter((x) => x.staff_id === id).map((x) => x.shift_type).join('·')})` : '';
+  openSheet(`<h3>${kd(d)} 병동채혈자 변경</h3>
+    <p class="muted">휴가·근무로 인한 대체는 자동으로 됩니다. 특수한 경우에만 직접 바꾸세요. 바꾼 내용은 프로그램과 연동한 뒤에도 유지되고, 두 사람에게 알림이 갑니다.</p>
+    <label>빠질 사람 (지금 채혈자)</label><select id="bo">${blood.map((x, k) => `<option value="${x.staff_id}">${k + 1}. ${esc(nameOf(x.staff_id))}</option>`).join('')}</select>
+    <label>들어갈 사람</label><select id="bi">
+      ${waitIds.length ? `<optgroup label="대기 순번">${waitIds.map((id, k) => `<option value="${id}">${k + 1}. ${esc(nameOf(id))}${esc(tag(id))}</option>`).join('')}</optgroup>` : ''}
+      <optgroup label="그 밖의 직원">${others.map((x) => `<option value="${x.id}">${esc(x.name)}${esc(tag(x.id))}</option>`).join('')}</optgroup></select>
+    <label>사유 (선택)</label><input id="bn" maxlength="100">
+    <button class="b full" id="bok" style="margin-top:10px">변경</button><button class="b sec full" data-close>닫기</button>`,
+  (el) => {
+    $('#bok', el).onclick = async (e) => {
+      const out = $('#bo', el).value, inn = $('#bi', el).value;
+      if (!out || !inn) return toast('사람을 선택하세요');
+      if (leaveIds.has(inn) && !confirm(`${nameOf(inn)}님은 그날 휴가입니다. 그래도 바꿀까요?`)) return;
+      busy(e.target, true);
+      try { await rpc('set_blood_sub', { p_date: d, p_out: out, p_in: inn, p_note: $('#bn', el).value }); ping(); closeSheet(); toast('병동채혈자를 바꿨습니다'); render(); }
+      catch (err) { toast(errText(err)); busy(e.target, false); }
+    };
+  });
 }
 
 /* ───── 화면: 휴가 ───── */
