@@ -820,32 +820,18 @@ async function aSettings() {
 async function aStaff() {
   await loadBase();
   return {
-    html: `<div class="card"><h3>직원 추가</h3><form id="nf">
-      <div class="row"><div class="grow"><label>이름</label><input id="nn" required></div><div class="grow"><label>사번</label><input id="ne" required autocapitalize="off"></div></div>
-      <div class="row"><div class="grow"><label>처음 PIN (숫자 6자리)</label><input id="np" inputmode="numeric" maxlength="6" required></div>
-      <div class="grow"><label>채혈 순번 (채혈팀만)</label><input id="no" type="number" min="1"></div>
-      <div class="grow"><label>권한</label><select id="nr">${Object.entries(ROLES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div></div>
-      <button class="b full">추가</button></form></div>
-    <div class="card"><h3>직원 목록</h3><div style="overflow-x:auto"><table class="t">
-      <tr><th>이름</th><th>사번</th><th>권한</th><th>채혈순번</th><th>사용</th><th></th></tr>
-      ${S.staff.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.emp_no)}</td>
+    html: `<div class="card"><h3>직원 목록 (${S.staff.filter((s) => s.active).length}명)</h3>
+    <p class="muted">직원 추가·이름·사용 여부·병동채혈 순서는 <b>근무표 작성 프로그램</b>의 직원명단·조편성에서 바꾸면 자동으로 연동됩니다. 여기서는 <b>권한</b>과 <b>PIN 초기화</b>만 합니다.</p>
+    <div style="overflow-x:auto"><table class="t">
+      <tr><th>이름</th><th>사번</th><th>권한</th><th>상태</th><th></th></tr>
+      ${S.staff.slice().sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name, 'ko')).map((s) => `<tr${s.active ? '' : ' style="opacity:.5"'}><td>${esc(s.name)}</td><td>${esc(s.emp_no)}</td>
         <td><select data-role="${s.id}" ${s.id === S.me.id ? 'disabled' : ''}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${s.role === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
-        <td><input type="number" min="1" style="width:70px" data-order="${s.id}" value="${s.blood_order ?? ''}"></td>
-        <td><input type="checkbox" style="width:auto" data-active="${s.id}" ${s.active ? 'checked' : ''} ${s.id === S.me.id ? 'disabled' : ''}></td>
+        <td>${s.active ? '사용' : '미사용'}</td>
         <td><button class="b sec sm" data-pin="${s.id}">PIN 초기화</button></td></tr>`).join('')}
-    </table></div><p class="muted">채혈 순번: 휴가 시 다음 번호 직원이 자동으로 채혈을 대신합니다. 사용 해제하면 로그인할 수 없습니다.</p></div>`,
+    </table></div></div>`,
     mount: (v) => {
-      $('#nf', v).onsubmit = async (e) => {
-        e.preventDefault(); const btn = $('#nf button', v); busy(btn, true);
-        try {
-          await fnCall('admin-users', { action: 'create', name: $('#nn', v).value, emp_no: $('#ne', v).value.trim(), pin: $('#np', v).value, role: $('#nr', v).value, blood_order: $('#no', v).value });
-          toast('추가했습니다'); render();
-        } catch (err) { toast(errText(err)); busy(btn, false); }
-      };
       const upd = async (id, patch) => { try { await q(sb.from('staff').update(patch).eq('id', id)); await loadBase(); toast('저장했습니다'); } catch (err) { toast(errText(err)); } };
       $$('[data-role]', v).forEach((x) => x.onchange = () => upd(x.dataset.role, { role: x.value }));
-      $$('[data-order]', v).forEach((x) => x.onchange = () => upd(x.dataset.order, { blood_order: x.value === '' ? null : Number(x.value) }));
-      $$('[data-active]', v).forEach((x) => x.onchange = () => upd(x.dataset.active, { active: x.checked }));
       $$('[data-pin]', v).forEach((b) => b.onclick = async () => {
         const pin = prompt(`${nameOf(b.dataset.pin)}님의 새 PIN (숫자 6자리)`); if (pin === null) return;
         try { await fnCall('admin-users', { action: 'reset_pin', staff_id: b.dataset.pin, pin }); toast('PIN을 초기화했습니다'); } catch (err) { toast(errText(err)); }
