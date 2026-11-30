@@ -121,7 +121,7 @@ async function loadBase() {
     q(sb.from('shift_types').select('*').order('sort')),
   ]);
   S.staff = staff; S.types = types;
-  try { S.bloodOn = (await rpc('get_settings')).blood_enabled !== false; } catch { S.bloodOn = true; }
+  try { const g = await rpc('get_settings'); S.bloodOn = g.blood_enabled !== false; S.form = g; } catch { S.bloodOn = true; S.form = {}; }
 }
 const getShifts = async (from, to, staffId) => {
   let x = sb.from('shifts').select('*').gte('work_date', from).lte('work_date', to).order('work_date');
@@ -725,6 +725,12 @@ async function aSettings() {
     html: `<div class="card"><h3>병동채혈</h3>
       <label style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" id="bloodOn" style="width:auto" ${S.bloodOn ? 'checked' : ''}> <b>병동채혈 사용</b></label>
       <p class="muted">체크하면 병동채혈자·채혈 변동·대기 순번이 근무표에 보이고, 휴가 시 자동 대체와 채혈 알림(전날 17시, 대체·변경 알림)이 동작합니다. 체크를 끄면 모두 숨기고 채혈 알림도 보내지 않습니다. (채혈 데이터는 지워지지 않습니다)</p></div>
+    <div class="card"><h3>당직 변경 신청서 (인쇄)</h3>
+      <p class="muted">근태관리 프로그램의 당직변경신청서와 같은 양식으로 인쇄됩니다. 결재란: 부팀장(1차 승인자) · 기사장(2차 승인자) · 아래 3번째 결재자(종이에 직접 서명).</p>
+      ${(() => { const cf = formConf(); const f = (k, label, v, ph) => `<label class="muted" style="display:block;margin-top:6px">${label}<input data-form="${k}" value="${esc(v)}" placeholder="${esc(ph || '')}"></label>`;
+        return f('form_dept', '하단 부서명', cf.dept) + f('form_docno', '문서번호 형식 (yy·mm·dd = 신청일)', cf.docno) + f('form_page', '왼쪽 위 쪽번호', cf.page)
+          + f('form_chief_role', '3번째 결재자 직함', cf.chiefRole) + f('form_chief_name', '3번째 결재자 이름', cf.chiefName, '예: 홍길동'); })()}
+      <div class="row" style="margin-top:8px"><button class="b" id="formSave">신청서 설정 저장</button></div></div>
     <div class="card"><h3>알림 테스트</h3>
       <p class="muted">알림을 켠 직원 ${on}명 / 전체 ${active.length}명</p>
       <div class="row"><button class="b" id="tpAll">전체에게 테스트 알림 보내기</button></div>
@@ -738,6 +744,14 @@ async function aSettings() {
         const val = e.target.checked;
         if (!confirm(val ? '병동채혈을 근무표에 보이고 채혈 알림을 켤까요?' : '병동채혈을 근무표에서 숨기고 채혈 알림을 끌까요?')) { e.target.checked = !val; return; }
         try { await rpc('set_setting', { p_key: 'blood_enabled', p_value: String(val) }); S.bloodOn = val; toast('저장했습니다'); } catch (err) { toast(errText(err)); e.target.checked = !val; }
+      };
+      $('#formSave', v).onclick = async (e) => {
+        busy(e.target, true);
+        try {
+          for (const inp of $$('[data-form]', v)) { await rpc('set_setting', { p_key: inp.dataset.form, p_value: inp.value }); S.form = { ...(S.form || {}), [inp.dataset.form]: inp.value }; }
+          toast('신청서 설정을 저장했습니다');
+        } catch (err) { toast(errText(err)); }
+        busy(e.target, false);
       };
       const send = async (id, btn) => {
         busy(btn, true);
@@ -817,28 +831,94 @@ async function aTypes() {
   };
 }
 
+// 당직 변경 신청서 (근태관리 프로그램의 당직변경신청서와 같은 형태)
+const FORM_DEFAULT = { dept: '고려대학교 안산병원 진단검사의학과', docno: 'KMASH-LMOP-DUTY-001-yymmdd', page: '0', chiefRole: '과   장', chiefName: '' };
+function formConf() {
+  const f = S.form || {};
+  return {
+    dept: f.form_dept || FORM_DEFAULT.dept, docno: f.form_docno || FORM_DEFAULT.docno, page: f.form_page ?? FORM_DEFAULT.page,
+    chiefRole: f.form_chief_role || FORM_DEFAULT.chiefRole, chiefName: f.form_chief_name ?? FORM_DEFAULT.chiefName,
+  };
+}
+const FORM_CSS = `
+#print .dpaper{position:relative;width:210mm;height:297mm;margin:0 auto;padding:18mm 14mm 13mm;background:#fff;color:#000;box-sizing:border-box;page-break-after:always;overflow:hidden}
+#print .dpaper:last-child{page-break-after:auto}
+#print .dpaper,#print .dpaper *{font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:12px;font-weight:400}
+#print .dpaper .pageno{position:absolute;left:13mm;top:5mm;font-size:13pt;font-weight:700}
+#print .dpaper .docno{position:absolute;right:13mm;top:5mm;font-size:10px}
+#print .dpaper .titleblock{margin:-22px 0 26px;text-align:center}
+#print .dpaper .toplogo-row{display:grid;grid-template-columns:1fr 68px 1fr;align-items:end;gap:10px}
+#print .dpaper .redline{height:2px;border-top:2px solid #b40009;position:relative;margin-bottom:5px}
+#print .dpaper .redline:before,#print .dpaper .redline:after{content:"";position:absolute;width:0;height:0;border:4px solid #b40009;border-radius:50%;top:-5px}
+#print .dpaper .redline:before{left:0}#print .dpaper .redline:after{right:0}
+#print .dpaper .toplogo{height:70px;display:grid;place-items:center}
+#print .dpaper .topcrest{width:54px;height:66px;background:#9d1735;color:#fff;border:2px solid #d5a62f;border-radius:2px 2px 50% 50%;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;padding-top:5px;line-height:1;font:700 11px Arial!important;box-sizing:border-box}
+#print .dpaper .topcrest b{font:700 15px Arial!important;color:#fff}
+#print .dpaper .duty-title{font-family:"HY헤드라인M","HY헤드라인 M","Malgun Gothic",sans-serif!important;font-size:20pt!important;font-weight:700!important;text-align:center;margin:27px 0 0;letter-spacing:-1px}
+#print .dpaper .duty-submit{text-align:right;font-weight:700;margin:-4mm 0 2mm}
+#print .dpaper .duty-info{line-height:1.8;margin-bottom:9mm}
+#print .dpaper .duty-info div{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;column-gap:6px}
+#print .dpaper .duty-info b{font-weight:700;white-space:nowrap}
+#print .dpaper .duty-info span{white-space:pre-wrap;word-break:keep-all;overflow-wrap:break-word}
+#print .dpaper table{width:100%;border-collapse:collapse;table-layout:fixed}
+#print .dpaper th,#print .dpaper td{border:1px solid #555;text-align:center;padding:5px;vertical-align:middle}
+#print .dpaper th{background:#e6e6e6;font-weight:700;height:9mm}
+#print .dpaper td{height:15mm}
+#print .dpaper th:nth-child(1),#print .dpaper td:nth-child(1){width:34%}
+#print .dpaper th:nth-child(n+2),#print .dpaper td:nth-child(n+2){width:22%}
+#print .dpaper td img{max-height:12mm;max-width:100%}
+#print .dpaper .duty-signline{position:absolute;left:34px;bottom:33mm;width:79.8%;display:grid;grid-template-columns:repeat(3,1fr);column-gap:16px}
+#print .dpaper .duty-signline div{display:flex;align-items:center;gap:5px;position:relative}
+#print .dpaper .duty-signline>div:nth-child(1){justify-content:flex-start}
+#print .dpaper .duty-signline>div:nth-child(2){justify-content:center}
+#print .dpaper .duty-signline>div:nth-child(3){justify-content:flex-end}
+#print .dpaper .duty-signline b{font-weight:700;white-space:pre}
+#print .dpaper .duty-signline strong{font-weight:700}
+#print .dpaper .duty-signline span{color:rgba(0,0,0,.5);margin-left:3px;position:relative}
+#print .dpaper .duty-signline span img{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:13mm;max-width:24mm}
+#print .dpaper footer{position:absolute;left:10mm;right:10mm;bottom:9mm;display:flex;align-items:center;font-weight:700}
+#print .dpaper footer .logo{display:inline-grid;place-items:center;width:18px;height:21px;background:#981c39;color:#fff;margin-right:7px;font-weight:700}
+#print .dpaper .note{position:absolute;left:14mm;right:14mm;bottom:22mm;font-size:10px!important;color:#666}
+@media print{@page{size:A4 portrait;margin:0}#print .dpaper{margin:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
 function printSwaps(list) {
   list = list.filter(Boolean);
   if (!list.length) return;
-  $('#print').innerHTML = `<div class="form">${list.map((r) => {
+  const cf = formConf();
+  const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+  const dLong = (v) => { if (!v) return ''; const d = new Date(v + 'T00:00:00'); return `${d.getFullYear()}년 ${String(d.getMonth() + 1).padStart(2, '0')}월 ${String(d.getDate()).padStart(2, '0')}일 (${DAYS[d.getDay()]})`; };
+  const spaced = (v) => String(v || '').replace(/\s+/g, '').split('').join('  ');
+  const ymd = (t) => { const d = new Date(t); return { y: d.getFullYear(), m: String(d.getMonth() + 1).padStart(2, '0'), d: String(d.getDate()).padStart(2, '0') }; };
+  const img = (src) => (src ? `<img src="${src}" alt="서명">` : '');
+  const roleName = (role) => (S.staff.find((x) => x.active && x.role === role) || {}).name || '';
+  $('#print').innerHTML = `<style>${FORM_CSS}</style>${list.map((r) => {
     const req = S.staff.find((s) => s.id === r.requester_id) || {};
     const tgt = S.staff.find((s) => s.id === r.target_id) || {};
-    return `<div class="page"><h1>근무변경신청서</h1>
-      <table>
-        <tr><th>신청일</th><td>${new Date(r.created_at).toLocaleDateString('ko-KR')}</td><th>상태</th><td>${STATUS[r.status]}${r.decided_at && r.status === 'approved' ? ` (${new Date(r.decided_at).toLocaleDateString('ko-KR')})` : ''}</td></tr>
-        <tr><th>신청자</th><td>${esc(req.name)} (${esc(req.emp_no)})</td><th>상대자</th><td>${esc(tgt.name)} (${esc(tgt.emp_no)})</td></tr>
-        <tr><th>변경 내용</th><td colspan="3">${kd(r.give_date)} ${esc(r.give_type)} : ${esc(req.name)} → ${esc(tgt.name)}
-          ${r.take_date ? `<br>${kd(r.take_date)} ${esc(r.take_type)} : ${esc(tgt.name)} → ${esc(req.name)}` : ''}</td></tr>
-        <tr><th>사유</th><td colspan="3">${esc(r.reason || '')}</td></tr>
-        ${r.source ? `<tr><th>비고</th><td colspan="3">${esc(r.source)}에서 처리된 근무변경 (전자서명 없음)</td></tr>` : ''}
-        <tr class="sign"><th>신청자 서명</th><td>${r.requester_sign ? `<img src="${r.requester_sign}">` : ''}</td><th>상대자 서명</th><td>${r.target_sign ? `<img src="${r.target_sign}">` : ''}</td></tr>
-        ${r.admin_note ? `<tr><th>관리자 메모</th><td colspan="3">${esc(r.admin_note)}</td></tr>` : ''}
-      </table>
-      <table class="appr"><tr><th>1차 승인 (부팀장)</th><th>2차 승인 (기사장)</th></tr>
-        <tr><td>${r.approve1_sign ? `<img src="${r.approve1_sign}" style="height:56px"><br>` : ''}${r.approve1_by ? `${esc(nameOf(r.approve1_by))} · ${new Date(r.approve1_at).toLocaleDateString('ko-KR')}` : ''}</td>
-            <td>${r.approve2_sign ? `<img src="${r.approve2_sign}" style="height:56px"><br>` : ''}${r.approve2_by ? `${esc(nameOf(r.approve2_by))} · ${new Date(r.approve2_at).toLocaleDateString('ko-KR')}` : ''}</td></tr></table></div>`;
-  }).join('')}</div>`;
-  setTimeout(() => window.print(), 150);
+    const c = ymd(r.created_at);
+    const docNo = cf.docno.replace(/yy/g, String(c.y).slice(-2)).replace(/mm/g, c.m).replace(/dd/g, c.d);
+    const rows = [{ date: r.give_date, type: r.give_type, before: req.name, after: tgt.name, sign: r.target_sign }];
+    if (r.take_date) rows.push({ date: r.take_date, type: r.take_type, before: tgt.name, after: req.name, sign: r.requester_sign });
+    while (rows.length < 2) rows.push({});
+    const a1 = r.approve1_by ? nameOf(r.approve1_by) : roleName('approver1');
+    const a2 = r.approve2_by ? nameOf(r.approve2_by) : (hasRole('approver2') ? roleName('approver2') : '');
+    const sl = [
+      { role: '부팀장', name: a1, sign: r.approve1_sign },
+      { role: '기사장', name: a2, sign: r.approve2_sign },
+      { role: cf.chiefRole, name: cf.chiefName, sign: '' },
+    ];
+    const note = r.source ? `※ ${r.source}에서 처리된 근무변경 (전자서명 없음)` : (r.status !== 'approved' ? `※ 진행 상태: ${STATUS[r.status] || r.status}` : '');
+    return `<article class="dpaper"><div class="pageno">${esc(cf.page)}</div><div class="docno">${esc(docNo)}</div>
+      <div class="titleblock"><div class="toplogo-row"><span class="redline"></span><span class="toplogo"><span class="topcrest"><b>KU</b>MEDICINE</span></span><span class="redline"></span></div>
+        <h1 class="duty-title">당직 변경 신청서</h1></div>
+      <div class="duty-submit">제출일자 : ${c.y}. ${c.m}. ${c.d}</div>
+      <div class="duty-info"><div><b>당직 변경 신청 :</b><span>${esc(req.name || '')}${req.emp_no ? `(${esc(req.emp_no)})` : ''}</span></div>
+        <div><b>당직 변경 사유 :</b><span>${esc(r.reason || '')}</span></div></div>
+      <table><thead><tr><th>당직 일자</th><th>변경 전 당직자</th><th>변경 후 당직자</th><th>서명</th></tr></thead>
+        <tbody>${rows.map((x) => `<tr><td>${dLong(x.date)}</td><td>${esc(spaced(x.before))}</td><td>${esc(spaced(x.after))}</td><td>${img(x.sign)}</td></tr>`).join('')}</tbody></table>
+      ${note ? `<div class="note">${esc(note)}</div>` : ''}
+      <div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name)}</strong><span>(서명)${img(x.sign)}</span></div>`).join('')}</div>
+      <footer><span class="logo">K</span><span>${esc(cf.dept)}</span></footer></article>`;
+  }).join('')}`;
+  setTimeout(() => window.print(), 200);
 }
 
 boot();
