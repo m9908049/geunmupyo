@@ -591,11 +591,13 @@ async function newSwapSheet() {
     <select id="tgt" required><option value="">선택하세요</option>${others.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
     <label>맞교환 (상대방 근무를 내가 대신 할 때)</label>
     <select id="take"><option value="">맞교환 없음 (근무만 넘김)</option></select>
-    <label>사유 (선택)</label><input id="rsn" maxlength="200">
+    <label>사유 (선택)</label><select id="rsnPick"><option value="">저장된 사유 불러오기</option>${REASON_PRESETS.map((x) => `<option>${esc(x)}</option>`).join('')}</select>
+    <textarea id="rsn" maxlength="300" rows="2" style="margin-top:6px"></textarea>
     ${sigBlock('sg1')}
     <button class="b full">신청하기</button><button class="b sec full" type="button" data-close>닫기</button></form>`,
   (el) => {
     const pad = mountSig(el, 'sg1');
+    $('#rsnPick', el).onchange = (e) => { if (e.target.value) $('#rsn', el).value = e.target.value; };
     $('#tgt', el).onchange = async (e) => {
       const sel = $('#take', el); sel.innerHTML = '<option value="">맞교환 없음 (근무만 넘김)</option>';
       if (!e.target.value) return;
@@ -728,8 +730,10 @@ async function aSettings() {
     <div class="card"><h3>당직 변경 신청서 (인쇄)</h3>
       <p class="muted">근태관리 프로그램의 당직변경신청서와 같은 양식으로 인쇄됩니다. 결재란: 부팀장(1차 승인자) · 기사장(2차 승인자) · 아래 3번째 결재자(종이에 직접 서명).</p>
       ${(() => { const cf = formConf(); const f = (k, label, v, ph) => `<label class="muted" style="display:block;margin-top:6px">${label}<input data-form="${k}" value="${esc(v)}" placeholder="${esc(ph || '')}"></label>`;
-        return f('form_dept', '하단 부서명', cf.dept) + f('form_docno', '문서번호 형식 (yy·mm·dd = 신청일)', cf.docno) + f('form_page', '왼쪽 위 쪽번호', cf.page)
-          + f('form_chief_role', '3번째 결재자 직함', cf.chiefRole) + f('form_chief_name', '3번째 결재자 이름', cf.chiefName, '예: 홍길동'); })()}
+        return f('form_dept', '하단 로고 옆 글자 (비우면 로고만)', cf.dept) + f('form_docno', '문서번호 형식 (yy·mm·dd = 신청일)', cf.docno) + f('form_page', '왼쪽 위 쪽번호', cf.page)
+          + f('form_a1_name', '부팀장 이름 (1차 승인자가 앱에 없을 때)', cf.a1Name) + f('form_a2_name', '기사장 이름 (2차 승인자가 앱에 없을 때)', cf.a2Name)
+          + `<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="formChiefOn" style="width:auto" ${cf.chiefOn ? 'checked' : ''}> 3번째 결재란 사용</label>`
+          + f('form_chief_role', '3번째 결재자 직함', cf.chiefRole) + f('form_chief_name', '3번째 결재자 이름', cf.chiefName); })()}
       <div class="row" style="margin-top:8px"><button class="b" id="formSave">신청서 설정 저장</button></div></div>
     <div class="card"><h3>알림 테스트</h3>
       <p class="muted">알림을 켠 직원 ${on}명 / 전체 ${active.length}명</p>
@@ -748,6 +752,7 @@ async function aSettings() {
       $('#formSave', v).onclick = async (e) => {
         busy(e.target, true);
         try {
+          const on = $('#formChiefOn', v).checked; await rpc('set_setting', { p_key: 'form_chief_on', p_value: String(on) }); S.form = { ...(S.form || {}), form_chief_on: String(on) };
           for (const inp of $$('[data-form]', v)) { await rpc('set_setting', { p_key: inp.dataset.form, p_value: inp.value }); S.form = { ...(S.form || {}), [inp.dataset.form]: inp.value }; }
           toast('신청서 설정을 저장했습니다');
         } catch (err) { toast(errText(err)); }
@@ -832,15 +837,19 @@ async function aTypes() {
 }
 
 // 당직 변경 신청서 (근태관리 프로그램의 당직변경신청서와 같은 형태)
-const FORM_DEFAULT = { dept: '고려대학교 안산병원 진단검사의학과', docno: 'KMASH-LMOP-DUTY-001-yymmdd', page: '0', chiefRole: '과   장', chiefName: '' };
+const FORM_DEFAULT = { dept: '', docno: 'KMASH-LMOP-ATRP-005-yymmdd', page: '1', chiefRole: '과   장', chiefName: '', chiefOn: false, a1Name: '', a2Name: '' };
+const REASON_PRESETS = ['개인 사유', '당직근무자의 퇴사로 인하여 아래와 같이 근무자 변경을 신청합니다.', '근로기준법 제70조 제2항(야간 및 휴일근로의 제한)에 관한 법률에 따라 임산부의 야간 및 주말근로가 제한되어 있어 아래와 같이 근무자 변경을 신청합니다.'];
 function formConf() {
   const f = S.form || {};
   return {
     dept: f.form_dept || FORM_DEFAULT.dept, docno: f.form_docno || FORM_DEFAULT.docno, page: f.form_page ?? FORM_DEFAULT.page,
     chiefRole: f.form_chief_role || FORM_DEFAULT.chiefRole, chiefName: f.form_chief_name ?? FORM_DEFAULT.chiefName,
+    chiefOn: f.form_chief_on === 'true', a1Name: f.form_a1_name || '', a2Name: f.form_a2_name || '',
   };
 }
 const FORM_CSS = `
+#print .dpaper .toplogo img{max-width:68px;max-height:70px;object-fit:contain}
+#print .dpaper footer img{width:auto;max-width:40%;height:auto;max-height:48px;object-fit:contain;margin-right:8px}
 #print .dpaper{position:relative;width:210mm;height:297mm;margin:0 auto;padding:18mm 14mm 13mm;background:#fff;color:#000;box-sizing:border-box;page-break-after:always;overflow:hidden}
 #print .dpaper:last-child{page-break-after:auto}
 #print .dpaper,#print .dpaper *{font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:12px;font-weight:400}
@@ -898,16 +907,16 @@ function printSwaps(list) {
     const rows = [{ date: r.give_date, type: r.give_type, before: req.name, after: tgt.name, sign: r.target_sign }];
     if (r.take_date) rows.push({ date: r.take_date, type: r.take_type, before: tgt.name, after: req.name, sign: r.requester_sign });
     while (rows.length < 2) rows.push({});
-    const a1 = r.approve1_by ? nameOf(r.approve1_by) : roleName('approver1');
-    const a2 = r.approve2_by ? nameOf(r.approve2_by) : (hasRole('approver2') ? roleName('approver2') : '');
+    const a1 = r.approve1_by ? nameOf(r.approve1_by) : (roleName('approver1') || cf.a1Name);
+    const a2 = r.approve2_by ? nameOf(r.approve2_by) : (roleName('approver2') || cf.a2Name);
     const sl = [
       { role: '부팀장', name: a1, sign: r.approve1_sign },
       { role: '기사장', name: a2, sign: r.approve2_sign },
-      { role: cf.chiefRole, name: cf.chiefName, sign: '' },
+      ...(cf.chiefOn ? [{ role: cf.chiefRole, name: cf.chiefName, sign: '' }] : []),
     ];
     const note = r.source ? `※ ${r.source}에서 처리된 근무변경 (전자서명 없음)` : (r.status !== 'approved' ? `※ 진행 상태: ${STATUS[r.status] || r.status}` : '');
     return `<article class="dpaper"><div class="pageno">${esc(cf.page)}</div><div class="docno">${esc(docNo)}</div>
-      <div class="titleblock"><div class="toplogo-row"><span class="redline"></span><span class="toplogo"><span class="topcrest"><b>KU</b>MEDICINE</span></span><span class="redline"></span></div>
+      <div class="titleblock"><div class="toplogo-row"><span class="redline"></span><span class="toplogo"><img src="form-top.png" alt=""></span><span class="redline"></span></div>
         <h1 class="duty-title">당직 변경 신청서</h1></div>
       <div class="duty-submit">제출일자 : ${c.y}. ${c.m}. ${c.d}</div>
       <div class="duty-info"><div><b>당직 변경 신청 :</b><span>${esc(req.name || '')}${req.emp_no ? `(${esc(req.emp_no)})` : ''}</span></div>
@@ -916,7 +925,7 @@ function printSwaps(list) {
         <tbody>${rows.map((x) => `<tr><td>${dLong(x.date)}</td><td>${esc(spaced(x.before))}</td><td>${esc(spaced(x.after))}</td><td>${img(x.sign)}</td></tr>`).join('')}</tbody></table>
       ${note ? `<div class="note">${esc(note)}</div>` : ''}
       <div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name)}</strong><span>(서명)${img(x.sign)}</span></div>`).join('')}</div>
-      <footer><span class="logo">K</span><span>${esc(cf.dept)}</span></footer></article>`;
+      <footer><img src="form-bottom.jpg" alt="">${cf.dept ? `<span>${esc(cf.dept)}</span>` : ''}</footer></article>`;
   }).join('')}`;
   setTimeout(() => window.print(), 200);
 }
