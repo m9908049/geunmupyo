@@ -554,23 +554,43 @@ async function vSwap() {
   const signBtn = (x) => x.date === x.r.give_date ? `<button class="b sm" data-sign="${x.r.id}">확인·사인</button>` : '';
   const cancelBtn = (x) => x.r.requester_id === S.me.id && x.date === x.r.give_date && ['pending_target', 'pending_admin', 'pending_admin2'].includes(x.r.status)
     ? `<button class="b sec sm" data-cancel="${x.r.id}">신청 취소</button>` : '';
-  const printBtn = (x) => x.date === x.r.give_date && !['canceled', 'rejected_target', 'rejected_admin'].includes(x.r.status) ? `<button class="b sec sm" data-print="${x.r.id}">신청서 출력</button>` : '';
+  const printable = (r) => !['canceled', 'rejected_target', 'rejected_admin'].includes(r.status);
+  const printBtn = (x) => x.date === x.r.give_date && printable(x.r)
+    ? `<label style="display:inline-flex;gap:4px;align-items:center;margin:0 6px 0 0;font-size:13px"><input type="checkbox" data-pick="${x.r.id}" style="width:auto;margin:0"> 선택</label><button class="b sec sm" data-print="${x.r.id}">출력</button>` : '';
+  const pickBar = (scope, n) => n ? `<div class="row" style="margin:4px 0 8px;flex-wrap:wrap;gap:6px"><button class="b sec sm" data-pickall="${scope}">승인된 건 모두 선택</button><button class="b sec sm" data-pickclear>선택 해제</button><span class="grow"></span><button class="b sm" data-printsel>선택한 신청서 출력 (<span class="pickn">0</span>)</button></div>` : '';
   const myRows = swapRows(list.filter((r) => r.requester_id === S.me.id || r.target_id === S.me.id), (x) => x.r.status !== 'pending_target' || x.r.target_id !== S.me.id);
   let adminCard = '';
   if (isAdmin()) {
     const [mf, mt] = monthRange(S.month);
     const rows = swapRows(list, (x) => x.date >= mf && x.date <= mt);
-    adminCard = `<div class="card">${monthBar('sm')}<h3>이 달 근무변경 (${rows.length}건)</h3>
+    adminCard = `<div class="card" data-scope="month">${monthBar('sm')}<h3>이 달 근무변경 (${rows.length}건)</h3>${pickBar('month', rows.some((x) => printable(x.r)))}
       ${rows.length ? rows.map((x) => swapRowHtml(x, printBtn(x) + (canApprove(x.r) && x.date === x.r.give_date ? ' <a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : ''))).join('') : '<p class="muted">이 달 근무변경이 없습니다.</p>'}</div>`;
   }
   return {
     html: `<button class="b full" id="newSwap" style="margin:0 0 12px">+ 근무변경 신청</button>
     ${toSign.length ? `<div class="card" style="border-color:#EF9F27"><h3>내가 사인할 요청</h3>${swapRows(toSign).map((x) => swapRowHtml(x, signBtn(x))).join('')}</div>` : ''}
     ${adminCard}
-    <div class="card"><h3>내 근무변경 (날짜순)</h3>${myRows.length ? myRows.map((x) => swapRowHtml(x, cancelBtn(x) + ' ' + printBtn(x))).join('') : '<p class="muted">근무변경 내역이 없습니다.</p>'}</div>`,
+    <div class="card" data-scope="mine"><h3>내 근무변경 (날짜순)</h3>${pickBar('mine', myRows.some((x) => printable(x.r)))}${myRows.length ? myRows.map((x) => swapRowHtml(x, cancelBtn(x) + ' ' + printBtn(x))).join('') : '<p class="muted">근무변경 내역이 없습니다.</p>'}</div>`,
     mount: (v) => {
       if (isAdmin()) bindMonthBar(v, 'sm');
       $$('[data-print]', v).forEach((b) => b.onclick = () => printSwaps([list.find((r) => r.id === Number(b.dataset.print))]));
+      // 선택 출력: 같은 건이 두 목록에 있어도 함께 체크됨
+      const picked = new Set();
+      const sync = () => {
+        $$('[data-pick]', v).forEach((c) => { c.checked = picked.has(Number(c.dataset.pick)); });
+        $$('.pickn', v).forEach((n) => { n.textContent = picked.size; });
+      };
+      $$('[data-pick]', v).forEach((c) => c.onchange = () => { const id = Number(c.dataset.pick); c.checked ? picked.add(id) : picked.delete(id); sync(); });
+      $$('[data-pickall]', v).forEach((b) => b.onclick = () => {
+        const card = v.querySelector(`[data-scope="${b.dataset.pickall}"]`);
+        $$('[data-pick]', card).forEach((c) => { const r = list.find((x) => x.id === Number(c.dataset.pick)); if (r && r.status === 'approved') picked.add(r.id); });
+        sync();
+      });
+      $$('[data-pickclear]', v).forEach((b) => b.onclick = () => { picked.clear(); sync(); });
+      $$('[data-printsel]', v).forEach((b) => b.onclick = () => {
+        if (!picked.size) return toast('출력할 신청서를 선택하세요');
+        printSwaps(list.filter((r) => picked.has(r.id)).sort((a, c) => a.give_date.localeCompare(c.give_date)));
+      });
       $('#newSwap', v).onclick = newSwapSheet;
       $$('[data-sign]', v).forEach((b) => b.onclick = () => signSheet(list.find((r) => r.id === Number(b.dataset.sign))));
       $$('[data-cancel]', v).forEach((b) => b.onclick = async () => {
