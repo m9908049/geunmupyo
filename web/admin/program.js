@@ -564,10 +564,15 @@ function removeScheduleVersion(id){
   if(wasActive){const next=versions.at(-1);if(next)activateScheduleVersion(next.id,{persist:false,rerender:false});else{state.activeScheduleId='';state.schedule=null}}
   audit('근무버전 삭제',`저장 버전 ${id} 삭제`);return true;
 }
+function appAnnounceBar(){
+  const sc=state.schedule;if(!sc||!window.KUMC_HOSTED)return '';
+  if(isAppPublished(sc))return `<div class="notice good" style="margin-top:10px">선택한 근무버전(${esc(sc.startDate)} ~ ${esc(sc.endDate)})은 <strong>${esc(appPubLabel(sc.versionId||'v'))}</strong> — 근무변경·휴가·조편성 변경이 바로바로 앱에 연동됩니다.</div>`;
+  return `<div class="notice" style="margin-top:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span>선택한 근무버전(${esc(sc.startDate)} ~ ${esc(sc.endDate)})은 <strong>앱 발표 전</strong>입니다. 작성 중에는 직원 앱에 보이지 않고 알림도 가지 않습니다.</span><button class="btn primary" data-action="app-announce">📢 앱에 발표</button></div>`;
+}
 function renderScheduleVersionPanel(){
   const versions=state.scheduleVersions||[];
-  const items=versions.map((v,index)=>{const active=v.id===state.activeScheduleId;return `<div class="schedule-version-item ${active?'active':''}"><button type="button" class="schedule-version-select" data-action="schedule-version-select" data-version-id="${esc(v.id)}" title="이 근무버전 보기"><strong>${scheduleVersionDate(v.startDate)} ~ ${scheduleVersionDate(v.endDate)}</strong><small>${Number(v.round)+1}차 순환 · 생성 ${esc(scheduleVersionCreated(v.createdAt))} · 버전 ${index+1}</small></button><button type="button" class="schedule-version-delete" data-action="schedule-version-delete" data-version-id="${esc(v.id)}" aria-label="이 근무버전 삭제" title="삭제">×</button></div>`}).join('');
-  return `<section class="card no-print schedule-version-card"><div class="schedule-version-head"><div><h2>저장된 근무버전</h2><div class="hint">근무표를 생성할 때마다 날짜 버튼이 추가됩니다. 버튼을 누르면 해당 버전으로 전환됩니다.</div></div><span class="pill">${versions.length}개</span></div><div class="schedule-version-list">${items||'<div class="schedule-version-empty">아직 저장된 근무버전이 없습니다.</div>'}</div></section>`;
+  const items=versions.map((v,index)=>{const active=v.id===state.activeScheduleId;return `<div class="schedule-version-item ${active?'active':''}"><button type="button" class="schedule-version-select" data-action="schedule-version-select" data-version-id="${esc(v.id)}" title="이 근무버전 보기"><strong>${scheduleVersionDate(v.startDate)} ~ ${scheduleVersionDate(v.endDate)}</strong><small>${Number(v.round)+1}차 순환 · 생성 ${esc(scheduleVersionCreated(v.createdAt))} · 버전 ${index+1}</small><small style="color:${appPub()[v.id]?'#15803d':'#b45309'};font-weight:600">${appPub()[v.id]?esc(appPubLabel(v.id)):'앱 발표 전'}</small></button><button type="button" class="schedule-version-delete" data-action="schedule-version-delete" data-version-id="${esc(v.id)}" aria-label="이 근무버전 삭제" title="삭제">×</button></div>`}).join('');
+  return `<section class="card no-print schedule-version-card"><div class="schedule-version-head"><div><h2>저장된 근무버전</h2><div class="hint">근무표를 생성할 때마다 날짜 버튼이 추가됩니다. 버튼을 누르면 해당 버전으로 전환됩니다.</div></div><span class="pill">${versions.length}개</span></div><div class="schedule-version-list">${items||'<div class="schedule-version-empty">아직 저장된 근무버전이 없습니다.</div>'}</div>${appAnnounceBar()}</section>`;
 }
 function dutyHoursPair(duty,dateInfo){
   const du=String(duty||'').trim();
@@ -1349,7 +1354,8 @@ function publishedSnap(create){
   const sc=state.schedule;if(!sc)return null;const vid=sc.versionId||'v';
   state.publishedSnapshot=state.publishedSnapshot||{};
   if(!state.publishedSnapshot[vid]&&create){
-    state.publishedSnapshot[vid]={at:new Date().toISOString(),groups:{'병동채혈조':[...(state.groups['병동채혈조']||[])]},offsets:{'병동채혈조':(state.offsets||{})['병동채혈조']||0},leaveIds:(state.leaves||[]).map(l=>l.id)};
+    const snapNames=new Set((sc.staffSnapshot||[]).map(x=>x.name));const g0=[...(state.groups['병동채혈조']||[])];
+    state.publishedSnapshot[vid]={at:new Date().toISOString(),groups:{'병동채혈조':snapNames.size?g0.filter(n=>snapNames.has(n)):g0},offsets:{'병동채혈조':(state.offsets||{})['병동채혈조']||0},leaveIds:(state.leaves||[]).map(l=>l.id)};
     saveState();
   }
   return state.publishedSnapshot[vid]||null;
@@ -2103,6 +2109,7 @@ function bindView(){bindPersonComboEvents();if(bindView.bound)return;bindView.bo
     const link=e.target.closest('[data-view-link]');if(link){navigate(link.dataset.viewLink);return}
     const btn=e.target.closest('[data-action]');if(!btn)return;const action=btn.dataset.action;
     if(action==='schedule-version-select'){activateScheduleVersion(btn.dataset.versionId);return}
+    if(action==='app-announce'){appAnnounce();return}
     if(action==='schedule-version-delete'){const record=(state.scheduleVersions||[]).find(v=>v.id===btn.dataset.versionId);if(!record)return;if(await confirmBox('근무버전 삭제',`${scheduleVersionDate(record.startDate)} ~ ${scheduleVersionDate(record.endDate)} 근무버전을 삭제합니다. 삭제 후에는 복구할 수 없습니다.`,'삭제')){removeScheduleVersion(record.id);saveState('근무버전을 삭제했습니다.');render()}return}
     if(action==='generate'){if(generateSchedule()){state.ui.view='schedule';render()}return}
     if(action==='night-pair-edit'){openNightPairEditor();return}
@@ -2390,8 +2397,31 @@ function buildPublishPayload(){
     dismissed:(()=>{const imp=state.syncImported||{changes:[],leaves:[]};return{changes:imp.changes.filter(id=>!(state.changes||[]).some(c=>c.srvId===id)),leaves:imp.leaves.filter(id=>!(state.leaves||[]).some(l=>l.srvId===id))}})()
   };
 }
+/* --- 앱에 발표: 발표한 근무버전만 앱으로 연동 --- */
+function appPub(){if(!state.appPublished){state.appPublished={};(state.scheduleVersions||[]).forEach(v=>{state.appPublished[v.id]={at:'',legacy:true}})}return state.appPublished}
+function isAppPublished(sc=state.schedule){return !!(sc&&appPub()[sc.versionId||'v'])}
+function appPubLabel(id){const x=appPub()[id];if(!x)return '';return x.at?`앱 발표 ${fmtTime(x.at)}`:'앱 발표됨'}
+async function appAnnounce(){
+  const sc=state.schedule;if(!sc){toast('근무표를 먼저 선택하세요');return}
+  const vid=sc.versionId||'v';
+  if(isAppPublished(sc)){toast('이미 앱에 발표한 근무버전입니다');return}
+  if(!await confirmBox('앱에 발표',`${sc.startDate} ~ ${sc.endDate} 근무표를 앱에 발표할까요?\n\n· 직원 앱에 근무표가 올라가고, 직원 전체에게 발표 알림이 1번 갑니다.\n· 지금의 조편성·사전변경 상태가 결재문서 발표 기준으로 저장됩니다.\n· 발표 뒤에는 근무변경·휴가·조편성 변경이 바로바로 앱에 연동됩니다.`,'앱에 발표'))return;
+  appPub()[vid]={at:new Date().toISOString()};
+  if(state.publishedSnapshot)delete state.publishedSnapshot[vid];
+  publishedSnap(true);
+  try{
+    const msg=await publishToServer({announce:true});
+    toast('앱에 발표했습니다');syncLog('앱 발표: '+msg);
+  }catch(e){
+    delete appPub()[vid];saveState();
+    toast('앱 발표 실패: '+e.message);return;
+  }
+  saveState();render();
+}
 async function publishToServer(opts={}){
+  if(!isAppPublished()&&!opts.announce){const sc=state.schedule;return `게시 안 함: ${sc?.startDate||''}~${sc?.endDate||''} 근무버전은 아직 앱에 발표하지 않았습니다. [앱에 발표]를 먼저 눌러주세요.`}
   const payload=buildPublishPayload();
+  if(opts.announce){payload.notify=false;payload.announce=true}
   payload.setBaseline=opts.auto?false:!!document.getElementById('syncBaseline')?.checked;
   const j=await syncCall('publish',{data:payload});
   {const c=syncConf();if(payload.setBaseline)c.baselineVersion=payload.versionId||'';c.autoPubSig=pubSig(payload);saveSyncConf(c)}
@@ -2407,7 +2437,8 @@ async function directTick(){
   try{
     const m=await pullFromServer();if(!/근무변경 \+0, 휴가 \+0$/.test(m))notes.push(m);
     const sc=state.schedule,c2=syncConf();
-    if(sc){
+    if(sc&&!isAppPublished(sc)){DIRECT.status='켜짐 · 이 근무버전은 앱 발표 전 (앱으로 보내지 않음)'}
+    else if(sc){
       const sig=pubSig(buildPublishPayload());
       if(c2.autoPubSig!==sig){await publishToServer({auto:true});notes.push('바뀐 근무표를 서버로 보냈습니다')}
       DIRECT.status='켜짐';
@@ -2424,7 +2455,7 @@ function directStart(){clearInterval(DIRECT.timer);const c=syncConf();if(c.url&&
 function fmtTime(s){if(!s)return '-';const d=new Date(s);return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`}
 function renderSync(){
   const c=syncConf();
-  return viewHeader('앱·서버 연동','직원 폰 앱에서 등록한 휴가·근무변경을 가져오고, 확정 근무표를 서버(폰 앱·개인 캘린더)로 보냅니다.')+`
+  return viewHeader('앱·서버 연동','직원 폰 앱에서 등록한 휴가·근무변경을 가져오고, 확정 근무표를 서버(폰 앱·개인 캘린더)로 보냅니다.')+`<section class="card"><h2>앱 발표</h2>${appAnnounceBar()||'<p class="hint">근무표를 먼저 선택하세요.</p>'}</section>
   <section class="card"><h2>서버 직접 연결 <span class="pill green">근무표 서버 연결됨</span></h2><div class="grid two" ${window.KUMC_HOSTED?'style="display:none"':''}>
    <div class="field"><label>서버 주소 (구글 웹앱 URL, …/exec)</label><input class="input" data-sync-field="url" value="${esc(c.url||'')}" placeholder="https://script.google.com/macros/s/…/exec"></div>
    <div class="field"><label>관리자 연동키 (구글 시트 [설정] 시트의 '관리자연동키')</label><input class="input" type="password" data-sync-field="key" value="${esc(c.key||'')}"></div></div>
@@ -2472,6 +2503,7 @@ function bindLeaveSync(){
     if(t.matches('[data-sync-file]')){const f=t.files?.[0];t.value='';if(!f)return;syncResult('가져오는 중…','');importPullFile(f).then(m=>{toast(m);render();syncResult(m)}).catch(err=>{toast(err.message);syncResult(err.message,'error')});return}
     if(t.matches('[data-sync-field]')){const c=syncConf(),f=t.dataset.syncField;c[f]=t.type==='checkbox'?t.checked:String(t.value||'').trim();saveSyncConf(c);directStart();toast('연동 설정을 저장했습니다.');if(f==='autoDirect')render();return}
   });
+  if(!state.appPublished){appPub();saveState()}
   directStart();
   setTimeout(()=>{autoResume(false).then(ok=>{if(!ok&&AUTO.status==='허용 필요')null})},600);
   const c=syncConf();

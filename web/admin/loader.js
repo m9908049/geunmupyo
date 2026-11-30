@@ -142,6 +142,10 @@
         if (re) throw new Error('직원명단 맞추기 실패: ' + re.message);
         const { data: j, error } = await sb.rpc('publish_schedule_v2', { p });
         if (error) throw new Error(error.message);
+        if (p.announce) {
+          const { error: ae } = await sb.rpc('announce_schedule', { p_start: p.period.start, p_end: p.period.end });
+          if (ae) throw new Error('발표 알림 실패: ' + ae.message);
+        }
         ping();
         const noEmp = roster.filter((s) => s.name && s.active !== false && !String(s.id || '').trim()).map((s) => s.name);
         return { ...j, created: acc.created, accFailed: acc.failed, roster: rs, noEmp };
@@ -154,6 +158,6 @@
   cloud(serverAt ? '서버와 연결됨' : '서버에 아직 데이터 없음');
   closeOverlay();
   const sc = document.createElement('script');
-  sc.src = 'program.js?v=5';
+  sc.src = 'program.js?v=6';
   document.body.appendChild(sc);
 })();
