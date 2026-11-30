@@ -22,6 +22,7 @@ const DEFAULT_RULES = {
   wardPhlebotomyMax:15,
   wardPhlebotomyMonThu:9,
   wardPhlebotomyTueWedFri:7,
+  wardPhlebotomyTueWedFriNoLeave:8,
   approvalBodyFontSize:9,
   approvalSignFontSize:12,
   approvalMarginTop:8,
@@ -918,7 +919,7 @@ function renderRules(){
   <section class="card"><h2>문서서류번호·문서관리번호</h2><div class="notice" style="margin-bottom:16px">각 문서의 기본번호와 주기를 따로 저장합니다. 번호 주기를 빈칸으로 선택하면 현재 번호 및 출력물 우측 번호가 공란으로 비워집니다.</div><div class="grid three">${docCard('night','야간근무표')}${docCard('holiday','휴일근무표')}${docCard('attendance','당직근태보고서')}</div></section>
   <section class="card"><h2>당직근태보고서 설정</h2><div class="grid three">${number('attendanceBodyFontSize','본문·표 글자 크기',7,12,'당직근태 표와 근무코드 글자 크기(pt)입니다.')}${number('attendanceSignFontSize','결재란 글자 크기',8,20,'마지막 장 결재란과 (서명)의 글자 크기(pt)입니다.')}${number('attendanceMarginTop','위 여백',0,25,'당직근태보고서 위쪽 여백(mm)입니다.')}${number('attendanceMarginRight','오른쪽 여백',0,25,'당직근태보고서 오른쪽 여백(mm)입니다.')}${number('attendanceMarginBottom','아래 여백',0,25,'당직근태보고서 아래쪽 여백(mm)입니다.')}${number('attendanceMarginLeft','왼쪽 여백',0,25,'당직근태보고서 왼쪽 여백(mm)입니다.')}</div><div class="grid three" style="margin-top:16px">${note('attendanceNoteEnabled','attendanceNote','당직근태보고서 하단 멘트','마지막 장에만 표시되며, 기본값은 미반영입니다.')}</div></section>
   <section class="card"><h2>당직근태 근무코드·설명</h2><div class="grid three">${code('attendanceCodeHolidayDay','평일·공휴일 주간 코드','기본 D')}${code('attendanceCodeWeekdayNight','평일야간 코드','기본 N')}${code('attendanceCodeSaturdaySpecial','토요일 코드','기본 H')}${code('attendanceCodeHolidayNight','평일·공휴일 야간 코드','기본 N2')}${code('attendanceCodeWeekendDay','토·일 주간 코드','기본 WD')}${code('attendanceCodeWeekendNight','토·일 야간 코드','기본 WN')}</div><div class="grid two" style="margin-top:16px">${legendText('attendanceLegendHolidayDay','D 설명·시간')}${legendText('attendanceLegendWeekdayNight','N 설명·시간')}${legendText('attendanceLegendSaturdaySpecial','H 설명·시간')}${legendText('attendanceLegendHolidayNight','N2 설명·시간')}${legendText('attendanceLegendWeekendDay','WD 설명·시간')}${legendText('attendanceLegendWeekendNight','WN 설명·시간')}</div><p class="hint">코드와 설명·근무시간을 각각 수정할 수 있으며, 당직근태보고서와 엑셀에 함께 반영됩니다.</p></section>
-  <section class="card"><h2>병동채혈 표시 인원</h2><div class="grid three">${number('wardPhlebotomyMax','일별 최대 표시 인원',1,30,'채혈근무표 한 날짜에 기록할 최대 인원입니다.')}${number('wardPhlebotomyMonThu','월·목 우선 표시',0,30,'월요일과 목요일에 강조할 앞 순번 수입니다.')}${number('wardPhlebotomyTueWedFri','화·수·금 우선 표시',0,30,'화·수·금요일에 강조할 앞 순번 수입니다.')}</div></section>`;
+  <section class="card"><h2>병동채혈 표시 인원</h2><div class="grid three">${number('wardPhlebotomyMax','일별 최대 표시 인원',1,30,'채혈근무표 한 날짜에 기록할 최대 인원입니다.')}${number('wardPhlebotomyMonThu','월·목 우선 표시',0,30,'월요일과 목요일에 강조할 앞 순번 수입니다.')}${number('wardPhlebotomyTueWedFriNoLeave','화·수·금 (채혈조 휴가자 없을 때)',0,30,'화·수·금요일에 병동채혈조 휴가자가 없으면 이 인원으로 채혈합니다.')}${number('wardPhlebotomyTueWedFri','화·수·금 (채혈조 휴가자 있을 때)',0,30,'화·수·금요일에 병동채혈조 휴가자가 1명이라도 있으면 이 인원으로 채혈합니다 (대체 없이 줄임).')}</div></section>`;
 }
 
 function renderHolidays(){
@@ -1342,7 +1343,7 @@ function holidayApprovalSheets(){
 function phlebotomyApprovalSheets(){
   const rules={...DEFAULT_RULES,...(state.rules||{})},scheduleRules={...DEFAULT_RULES,...(state.schedule.rules||state.rules||{})},displayCount=Math.max(1,Number(scheduleRules.wardPhlebotomyMax)||15),font=Math.max(7,Math.min(14,Number(rules.approvalBodyFontSize)||9)),top=Math.max(0,Math.min(25,Number(rules.approvalMarginTop)||0)),bottom=Math.max(0,Math.min(25,Number(rules.approvalMarginBottom)||0)),noteSpace=rules.phlebotomyApprovalNoteEnabled&&String(rules.phlebotomyApprovalNote||'').trim()?18:0,datesPerPage=Math.max(8,Math.min(32,Math.floor((210-top-bottom-38-noteSpace)/(5.8*(font/9)))));
   const chunks=[];for(let i=0;i<state.schedule.dates.length;i+=datesPerPage)chunks.push(state.schedule.dates.slice(i,i+datesPerPage));
-  return chunks.map((ds,page)=>`<article class="approval-sheet phlebotomy-sheet" style="${documentStyle('approval')}"><div class="approval-title">채 혈 근 무 표</div><div class="approval-meta period-only"><span>${dateLabel(ds[0].key)} ~ ${dateLabel(ds.at(-1).key)}${chunks.length>1?` · ${page+1}/${chunks.length}`:''}</span></div><table class="approval-table"><thead><tr><th style="width:11mm">일자</th><th style="width:8mm">요일</th>${Array.from({length:displayCount},(_,i)=>`<th>${i+1}</th>`).join('')}</tr></thead><tbody>${ds.map(x=>{const list=state.schedule.wardPhlebotomy[x.key]||[],regHol=isRegisteredHoliday(x),dowClass=regHol?'registered-holiday':x.dow===0?'sun':x.dow===6?'sat':'';return `<tr class="${regHol?'registered-holiday':''}"><td>${x.key.slice(5).replace('-','/')}</td><td class="${dowClass}">${x.dayName}</td>${Array.from({length:displayCount},(_,i)=>`<td style="${!regHol&&!x.isHoliday&&((['월','목'].includes(x.dayName)&&i<scheduleRules.wardPhlebotomyMonThu)||(['화','수','금'].includes(x.dayName)&&i<scheduleRules.wardPhlebotomyTueWedFri))?'background:#dff1df':''}">${esc(list[i]||'')}</td>`).join('')}</tr>`}).join('')}</tbody></table>${approvalNote('phlebotomyApprovalNoteEnabled','phlebotomyApprovalNote')}</article>`).join('');
+  return chunks.map((ds,page)=>`<article class="approval-sheet phlebotomy-sheet" style="${documentStyle('approval')}"><div class="approval-title">채 혈 근 무 표</div><div class="approval-meta period-only"><span>${dateLabel(ds[0].key)} ~ ${dateLabel(ds.at(-1).key)}${chunks.length>1?` · ${page+1}/${chunks.length}`:''}</span></div><table class="approval-table"><thead><tr><th style="width:11mm">일자</th><th style="width:8mm">요일</th>${Array.from({length:displayCount},(_,i)=>`<th>${i+1}</th>`).join('')}</tr></thead><tbody>${ds.map(x=>{const list=state.schedule.wardPhlebotomy[x.key]||[],regHol=isRegisteredHoliday(x),dowClass=regHol?'registered-holiday':x.dow===0?'sun':x.dow===6?'sat':'';return `<tr class="${regHol?'registered-holiday':''}"><td>${x.key.slice(5).replace('-','/')}</td><td class="${dowClass}">${x.dayName}</td>${Array.from({length:displayCount},(_,i)=>`<td style="${!regHol&&!x.isHoliday&&i<wardNeed(x,scheduleRules)?'background:#dff1df':''}">${esc(list[i]||'')}</td>`).join('')}</tr>`}).join('')}</tbody></table>${approvalNote('phlebotomyApprovalNoteEnabled','phlebotomyApprovalNote')}</article>`).join('');
 }
 function renderApprovalCore(){
   if(!state.schedule)return viewHeader('결재문서','제공된 견본의 야간·휴일·채혈 서식을 화면과 인쇄로 만듭니다.',`<button class="btn primary" data-action="generate">먼저 근무표 생성</button>`)+`<section class="card">${empty('근무표를 먼저 생성하세요.')}</section>`;
@@ -1355,7 +1356,7 @@ function publishedSnap(create){
   state.publishedSnapshot=state.publishedSnapshot||{};
   if(!state.publishedSnapshot[vid]&&create){
     const snapNames=new Set((sc.staffSnapshot||[]).map(x=>x.name));const g0=[...(state.groups['병동채혈조']||[])];
-    state.publishedSnapshot[vid]={at:new Date().toISOString(),groups:{'병동채혈조':snapNames.size?g0.filter(n=>snapNames.has(n)):g0},offsets:{'병동채혈조':(state.offsets||{})['병동채혈조']||0},leaveIds:(state.leaves||[]).map(l=>l.id)};
+    state.publishedSnapshot[vid]={at:new Date().toISOString(),groups:{'병동채혈조':snapNames.size?g0.filter(n=>snapNames.has(n)):g0},offsets:{'병동채혈조':(state.offsets||{})['병동채혈조']||0},leaveIds:(state.leaves||[]).map(l=>l.id),ruleV:(typeof appPub==='function'&&appPub()[vid]&&appPub()[vid].legacy)?1:2};
     saveState();
   }
   return state.publishedSnapshot[vid]||null;
@@ -1370,9 +1371,10 @@ function withPublished(fn){
     const keep=new Set((snap&&snap.leaveIds)||[]);
     state.leaves=(saved.leaves||[]).filter(l=>keep.has(l.id));
     if(snap){state.groups={...saved.groups,...snap.groups};state.offsets={...(saved.offsets||{}),...snap.offsets}}
+    WARD_LEGACY=!(snap&&snap.ruleV>=2); // 이 규칙 전에 발표한 결재문서는 예전 인원(화·수·금 7명) 그대로
     reapplyChangesToSchedule();
     return fn();
-  }finally{state.schedule=saved.schedule;state.changes=saved.changes;state.leaves=saved.leaves;state.groups=saved.groups;state.offsets=saved.offsets}
+  }finally{WARD_LEGACY=false;state.schedule=saved.schedule;state.changes=saved.changes;state.leaves=saved.leaves;state.groups=saved.groups;state.offsets=saved.offsets}
 }
 function renderApproval(){
   const snap=publishedSnap(false);
@@ -2161,11 +2163,23 @@ const SYNC_KEY='kumc-duty-sync-v1';
 function leaveShort(t){return ({'연차':'연','오전반차':'오전','오후반차':'오후','공가':'공','병가':'병','경조':'경','기타':'휴'})[t]||'휴'}
 function activeLeaves(){return (state.leaves||[]).filter(l=>l&&l.status!=='취소'&&l.name&&parseDate(l.start))}
 function leaveEnd(l){return l.end&&l.end>=l.start?l.end:l.start}
-function wardNeed(x,rules){
+let WARD_LEGACY=false;
+// 병동채혈조 중 그날 휴가자 수 (오후반차처럼 오전 채혈 가능한 휴가는 제외)
+function wardLeaveCount(key){
+  const grp=new Set(effectiveGroup('병동채혈조'));
+  return new Set(activeLeaves().filter(l=>grp.has(l.name)&&!LEAVE_KEEP_DUTY.has(l.type||'연차')&&key>=l.start&&key<=leaveEnd(l)).map(l=>l.name)).size;
+}
+// 화·수·금: 채혈조 휴가자 없으면 8명, 휴가자 있으면 7명 / 월·목: 9명
+function wardNeed(x,rules,opt){
   if(!x||x.isHoliday)return 0;
   const r={...DEFAULT_RULES,...(rules||{})};
   if(['월','목'].includes(x.dayName))return Number(r.wardPhlebotomyMonThu)||0;
-  if(['화','수','금'].includes(x.dayName))return Number(r.wardPhlebotomyTueWedFri)||0;
+  if(['화','수','금'].includes(x.dayName)){
+    const withLeave=Number(r.wardPhlebotomyTueWedFri)||0,noLeave=Number(r.wardPhlebotomyTueWedFriNoLeave)||withLeave;
+    if(opt==='leave'||WARD_LEGACY)return withLeave;
+    if(opt==='noleave')return noLeave;
+    return wardLeaveCount(x.key)>0?withLeave:noLeave;
+  }
   return 0;
 }
 function applyLeavesToDuties(duties,activeDutyMap,dates){
@@ -2377,7 +2391,7 @@ function buildPublishPayload(){
   const sc=state.schedule;if(!sc)throw new Error('게시할 근무표가 없습니다. [07 근무표]에서 근무버전을 선택하세요.');
   reapplyChangesToSchedule();
   const rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},order=effectiveGroup('병동채혈조'),need={},inelig={};
-  sc.dates.forEach(x=>{need[x.key]=wardNeed(x,rules);const bad=order.filter(n=>!eligible(n,x.key));if(bad.length)inelig[x.key]=bad});
+  const needLeave={},needNoLeave={};sc.dates.forEach(x=>{need[x.key]=wardNeed(x,rules);needLeave[x.key]=wardNeed(x,rules,'leave');needNoLeave[x.key]=wardNeed(x,rules,'noleave');const bad=order.filter(n=>!eligible(n,x.key));if(bad.length)inelig[x.key]=bad});
   const removed={};Object.entries(sc.leaveCells||{}).forEach(([k,v])=>{if(v.removed)removed[k]=1});
   const dTargets=[...new Set(['열외조','나이트조','미생물조','응급파트조','채혈실조','검체이송조','근무배제조','병동채혈조'].flatMap(k=>state.groups[k]||[]))];
   return {
@@ -2387,7 +2401,7 @@ function buildPublishPayload(){
     staff:scheduleStaffList().map(s=>({name:s.name,id:String(s.id||''),contractEnd:s.contractEnd||'',dutyStart:s.dutyStart||''})),
     roster:(state.staff||[]).map(s=>({name:s.name,id:String(s.id||'').trim(),active:s.active!==false})),
     duties:sc.duties,removedByLeave:removed,
-    ward:{order,need,ineligible:inelig},weekdayDTargets:dTargets,
+    ward:{order,need,needLeave,needNoLeave,ineligible:inelig},weekdayDTargets:dTargets,
     rules:{nightNextDayOff:rules.nightNextDayOff!==false},
     guide:rules.holidayGuideText||'',
     wardList:appWardList(sc),wardGroup:effectiveGroup('병동채혈조'),

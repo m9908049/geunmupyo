@@ -414,10 +414,11 @@ function dayClass(d) { const w = parse(d).getDay(); return w === 0 ? 'sun' : w =
 
 async function vAll() {
   const [from, to] = monthRange(S.month);
-  const [shifts, leaves, queue, base, ovr] = await Promise.all([getShifts(from, to), getLeaves(from, to),
+  const [shifts, leaves, queue, base, ovr, needs] = await Promise.all([getShifts(from, to), getLeaves(from, to),
     S.bloodOn ? q(sb.from('blood_queue').select('*').gte('work_date', from).lte('work_date', to).order('pos')) : [],
     S.bloodOn ? q(sb.from('blood_base').select('*').gte('work_date', from).lte('work_date', to)) : [],
-    S.bloodOn ? q(sb.from('blood_override').select('*').gte('work_date', from).lte('work_date', to)).catch(() => []) : []]);
+    S.bloodOn ? q(sb.from('blood_override').select('*').gte('work_date', from).lte('work_date', to)).catch(() => []) : [],
+    S.bloodOn ? q(sb.from('blood_need').select('*').gte('work_date', from).lte('work_date', to)).catch(() => []) : []]);
   // 병동채혈 변동: 기준(처음 게시) 대비 빠진 사람·들어온 사람
   const bloodDiff = (day) => {
     const cur = new Set(shifts.filter((x) => x.work_date === day && typeOf(x.shift_type).is_blood).map((x) => x.staff_id));
@@ -463,7 +464,9 @@ async function vAll() {
   const pairs = [];
   for (let k = 0; k < Math.max(bd.out.length, bd.inn.length); k++) {
     const o = bd.out[k], n = bd.inn[k];
-    pairs.push(`${o ? `${esc(nameOf(o))}(${esc(why(o))})` : '—'} → ${n ? `<b>${esc(nameOf(n))}</b>` : '<span style="color:var(--bad)">대체자 없음</span>'}`);
+    const nd = (needs || []).find((x) => x.work_date === d);
+    const reduced = nd && nd.need_leave != null && nd.need_full != null && nd.need_leave < nd.need_full;
+    pairs.push(`${o ? `${esc(nameOf(o))}(${esc(why(o))})` : '—'} → ${n ? `<b>${esc(nameOf(n))}</b>` : reduced ? `<span class="muted">대체 없음 (${blood.length}명으로 진행)</span>` : '<span style="color:var(--bad)">대체자 없음</span>'}`);
   }
   const bloodWho = (x) => `${x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${innSet.has(x.staff_id) ? '<span class="chg">(대체)</span>' : ''}`;
   const who = (x) => `${x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${x.original_staff_id ? ` <span class="chg">변경 ← ${esc(nameOf(x.original_staff_id))}</span>` : ''}`;
