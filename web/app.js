@@ -447,7 +447,10 @@ async function vAll() {
   const d = S.selDate;
   const ss = shifts.filter((x) => x.work_date === d).sort((a, b) => typeOf(a.shift_type).sort - typeOf(b.shift_type).sort);
   const duty = ss.filter((x) => !typeOf(x.shift_type).is_blood);
-  const blood = ss.filter((x) => typeOf(x.shift_type).is_blood);
+  // 병동채혈자는 프로그램의 병동채혈 가능자 순서(그날 순번)대로 표시
+  const qpos = new Map(queue.filter((x) => x.work_date === d).map((x) => [x.staff_id, x.pos]));
+  const blood = ss.filter((x) => typeOf(x.shift_type).is_blood)
+    .sort((a, b) => (qpos.get(a.staff_id) ?? 9999) - (qpos.get(b.staff_id) ?? 9999));
   const lv = leaves.filter((l) => l.leave_date === d);
   const busyIds = new Set(blood.map((x) => x.staff_id));
   const leaveIds = new Set(lv.map((l) => l.staff_id));
@@ -466,7 +469,7 @@ async function vAll() {
     ${duty.length ? duty.map((x) => `<div class="item row"><span class="chip" style="background:${typeOf(x.shift_type).color};min-width:44px;text-align:center">${esc(x.shift_type)}</span>
       <div class="grow">${who(x)}<div class="muted">${esc(typeOf(x.shift_type).description || '')}</div></div></div>`).join('') : '<p class="muted">야간·주말 근무 없음</p>'}
     ${blood.length ? `<div class="item"><span class="chip" style="background:${typeOf(blood[0].shift_type).color}">${esc(blood[0].shift_type)} ${blood.length}명</span>
-      <div style="margin-top:4px">${blood.map(bloodWho).join(', ')}</div>
+      <div style="margin-top:4px">${blood.map((x, k) => `${k + 1}.${bloodWho(x)}`).join(' ')}</div>
       ${pairs.length ? `<div class="chg" style="margin-top:6px">채혈 변동: ${pairs.join(' · ')}</div>` : ''}
       ${wait.length ? `<div class="muted" style="margin-top:4px">대기 순번: ${wait.map((x, k) => `${k + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''}</div>` : ''}
     ${lv.length ? `<div class="item"><span class="chip leave">휴가</span> ${lv.map((l) => `${esc(nameOf(l.staff_id))}(${esc(l.kind)})`).join(', ')}</div>` : ''}
