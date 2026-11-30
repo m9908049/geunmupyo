@@ -35,7 +35,7 @@ const canApprove = (r) => {
   if (r.status === 'pending_admin2') return S.me.role === 'approver2';
   return false;
 };
-const canDecideCancel = () => !!S.me && (['approver1', 'approver2'].includes(S.me.role) || (S.me.role === 'writer' && !hasRole('approver1')));
+const canDecideCancel = () => !!S.me && (S.me.role === 'approver1' || (S.me.role === 'writer' && !hasRole('approver1')));
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const STATUS = {
@@ -596,7 +596,7 @@ async function vSwap() {
     if (x.r.status === 'approved' && !isAdmin()) {
       return !x.r.source && [x.r.requester_id, x.r.target_id].includes(S.me.id) ? `<button class="b sec sm" data-cxreq="${x.r.id}">변경 취소 요청</button>` : '';
     }
-    if (x.r.status === 'approved' && isAdmin()) {
+    if (x.r.status === 'approved' && canDecideCancel()) {
       return x.r.source
         ? `<button class="b sec sm" data-cancelprog="1" title="프로그램에서 넣은 변경">변경 취소</button>`
         : `<button class="b bad sm" data-cancel="${x.r.id}" data-approved="1">변경 취소</button>`;
@@ -771,7 +771,7 @@ async function aPending() {
       <div class="card" style="${cxReq.length ? 'border-color:#EF9F27' : ''}"><h3>근무변경 취소 요청 (${cxReq.length})</h3>
       ${cxReq.length ? cxReq.map((r) => `<div class="item"><div>${swapLine(r)}</div>
         <div class="muted">요청: ${esc(nameOf(r.cancel_req_by))} · ${new Date(r.cancel_req_at).toLocaleDateString('ko-KR')} · 사유: ${esc(r.cancel_req_reason || '')}</div>
-        ${canDecideCancel() ? `<div class="row" style="margin-top:6px"><span class="grow"></span><button class="b ok sm" data-cxok="${r.id}">취소 승인</button><button class="b bad sm" data-cxno="${r.id}">반려</button></div>` : '<p class="muted">부팀장·기사장이 처리합니다.</p>'}</div>`).join('') : '<p class="muted">없음</p>'}</div>
+        ${canDecideCancel() ? `<div class="row" style="margin-top:6px"><span class="grow"></span><button class="b ok sm" data-cxok="${r.id}">취소 승인</button><button class="b bad sm" data-cxno="${r.id}">반려</button></div>` : '<p class="muted">관리자(부팀장)가 처리합니다.</p>'}</div>`).join('') : '<p class="muted">없음</p>'}</div>
       <div class="card"><h3>다른 승인 단계 진행 중 (${others.length})</h3>${others.length ? others.map((r) => item(r)).join('') : '<p class="muted">없음</p>'}</div>
       <div class="card"><h3>상대방 사인 대기 (${wait.length})</h3>
       ${wait.length ? wait.map((r) => `<div class="item">${swapLine(r)} <button class="b sec sm" data-cx="${r.id}">대신 취소</button></div>`).join('') : '<p class="muted">없음</p>'}</div>
