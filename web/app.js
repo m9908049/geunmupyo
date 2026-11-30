@@ -552,8 +552,17 @@ async function vSwap() {
   const list = await getSwaps(400);
   const toSign = list.filter((r) => r.target_id === S.me.id && r.status === 'pending_target');
   const signBtn = (x) => x.date === x.r.give_date ? `<button class="b sm" data-sign="${x.r.id}">확인·사인</button>` : '';
-  const cancelBtn = (x) => x.r.requester_id === S.me.id && x.date === x.r.give_date && ['pending_target', 'pending_admin', 'pending_admin2'].includes(x.r.status)
-    ? `<button class="b sec sm" data-cancel="${x.r.id}">신청 취소</button>` : '';
+  const PENDING = ['pending_target', 'pending_admin', 'pending_admin2'];
+  const cancelBtn = (x) => {
+    if (x.date !== x.r.give_date) return '';
+    if (PENDING.includes(x.r.status) && (x.r.requester_id === S.me.id || isAdmin())) return `<button class="b sec sm" data-cancel="${x.r.id}">신청 취소</button>`;
+    if (x.r.status === 'approved' && isAdmin()) {
+      return x.r.source
+        ? `<button class="b sec sm" data-cancelprog="1" title="프로그램에서 넣은 변경">변경 취소</button>`
+        : `<button class="b bad sm" data-cancel="${x.r.id}" data-approved="1">변경 취소</button>`;
+    }
+    return '';
+  };
   const printable = (r) => !['canceled', 'rejected_target', 'rejected_admin'].includes(r.status);
   const printBtn = (x) => x.date === x.r.give_date && printable(x.r)
     ? `<label style="display:inline-flex;gap:4px;align-items:center;margin:0 6px 0 0;font-size:13px"><input type="checkbox" data-pick="${x.r.id}" style="width:auto;margin:0"> 선택</label><button class="b sec sm" data-print="${x.r.id}">출력</button>` : '';
@@ -564,7 +573,7 @@ async function vSwap() {
     const [mf, mt] = monthRange(S.month);
     const rows = swapRows(list, (x) => x.date >= mf && x.date <= mt);
     adminCard = `<div class="card" data-scope="month">${monthBar('sm')}<h3>이 달 근무변경 (${rows.length}건)</h3>${pickBar('month', rows.some((x) => printable(x.r)))}
-      ${rows.length ? rows.map((x) => swapRowHtml(x, printBtn(x) + (canApprove(x.r) && x.date === x.r.give_date ? ' <a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : ''))).join('') : '<p class="muted">이 달 근무변경이 없습니다.</p>'}</div>`;
+      ${rows.length ? rows.map((x) => swapRowHtml(x, printBtn(x) + ' ' + cancelBtn(x) + (canApprove(x.r) && x.date === x.r.give_date ? ' <a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : ''))).join('') : '<p class="muted">이 달 근무변경이 없습니다.</p>'}</div>`;
   }
   return {
     html: `<button class="b full" id="newSwap" style="margin:0 0 12px">+ 근무변경 신청</button>
@@ -594,9 +603,14 @@ async function vSwap() {
       $('#newSwap', v).onclick = newSwapSheet;
       $$('[data-sign]', v).forEach((b) => b.onclick = () => signSheet(list.find((r) => r.id === Number(b.dataset.sign))));
       $$('[data-cancel]', v).forEach((b) => b.onclick = async () => {
-        if (!confirm('이 근무변경 신청을 취소할까요?')) return;
-        try { await rpc('cancel_swap', { p_id: Number(b.dataset.cancel) }); ping(); toast('취소했습니다'); render(); } catch (e) { toast(errText(e)); }
+        const ok = b.dataset.approved
+          ? confirm('승인·반영된 근무변경을 취소할까요?\n\n· 근무표가 원래 근무자로 되돌아갑니다.\n· 두 사람과 근무표작성자에게 알림이 갑니다.\n· 근무표 작성 프로그램의 [06 근무 변경]에서도 자동으로 빠집니다.')
+          : confirm('이 근무변경 신청을 취소할까요?');
+        if (!ok) return;
+        busy(b, true);
+        try { await rpc('cancel_swap', { p_id: Number(b.dataset.cancel) }); ping(); toast('취소했습니다'); refreshCounts(); render(); } catch (e) { toast(errText(e)); busy(b, false); }
       });
+      $$('[data-cancelprog]', v).forEach((b) => b.onclick = () => alert('근무표 작성 프로그램에서 넣은 근무변경입니다.\n\n프로그램 [06 근무 변경]에서 이 줄을 삭제하고 저장하면, 몇 초 뒤 앱 근무표도 원래대로 돌아갑니다.'));
     },
   };
 }
