@@ -718,7 +718,17 @@ async function aPending() {
       2차 승인: 관리자(기사장) ${S.staff.filter((x) => x.active && x.role === 'approver2').map((x) => esc(x.name)).join(', ') || '— 없음 (1차 승인이 최종 승인, 신청서 2차 칸은 비움)'}</p></div>`,
     mount: (v) => {
       $$('[data-print]', v).forEach((b) => b.onclick = () => printSwaps([list.find((r) => r.id === Number(b.dataset.print))], list));
-      $$('[data-ok]', v).forEach((b) => b.onclick = () => approveSheet(list.find((r) => r.id === Number(b.dataset.ok))));
+      $$('[data-ok]', v).forEach((b) => b.onclick = async () => {
+        const r = list.find((x) => x.id === Number(b.dataset.ok)); if (!r) return;
+        const final = r.status === 'pending_admin2' || !hasRole('approver2');
+        if (!confirm(`${nameOf(r.requester_id)} → ${nameOf(r.target_id)}\n${kd(r.give_date)} ${r.give_type}${r.take_date ? ` / ${kd(r.take_date)} ${r.take_type}` : ''}\n\n${final ? '최종 승인하면 근무표에 바로 반영됩니다.' : '1차 승인 후 기사장에게 2차 승인 요청이 갑니다.'}\n승인할까요?`)) return;
+        busy(b, true);
+        try {
+          const res = await rpc('decide_swap', { p_id: r.id, p_approve: true, p_note: '', p_sign: null });
+          ping(); toast(res === 'approved' ? '최종 승인되어 근무표에 반영했습니다' : '1차 승인했습니다. 2차 승인 요청을 보냈습니다');
+          refreshCounts(); render();
+        } catch (err) { toast(errText(err)); busy(b, false); }
+      });
       $$('[data-no]', v).forEach((b) => b.onclick = async () => {
         const note = prompt('반려 사유 (선택)'); if (note === null) return;
         try { await rpc('decide_swap', { p_id: Number(b.dataset.no), p_approve: false, p_note: note, p_sign: null }); ping(); toast('반려했습니다'); refreshCounts(); render(); } catch (e) { toast(errText(e)); }
@@ -738,15 +748,12 @@ function approveSheet(r) {
     <div class="card">${swapLine(r)}${r.reason ? `<div class="muted">사유: ${esc(r.reason)}</div>` : ''}</div>
     <p class="muted">${final ? '승인하면 근무표에 바로 반영되고 당사자에게 알림이 갑니다.' : '1차 승인 후 관리자(기사장)에게 2차 승인 요청이 갑니다.'}</p>
     <label>메모 (선택)</label><input id="apn" maxlength="200">
-    ${sigBlock('sg3')}
-    <button class="b ok full" id="apok">${final ? '최종 승인·반영' : '1차 승인'}</button><button class="b sec full" data-close>닫기</button>`,
+    <button class="b ok full" id="apok" style="margin-top:10px">${final ? '최종 승인·반영' : '1차 승인'}</button><button class="b sec full" data-close>닫기</button>`,
   (el) => {
-    const pad = mountSig(el, 'sg3');
     $('#apok', el).onclick = async (e) => {
-      if (pad.isEmpty()) return toast('승인 사인을 해주세요');
       busy(e.target, true);
       try {
-        const res = await rpc('decide_swap', { p_id: r.id, p_approve: true, p_note: $('#apn', el).value, p_sign: pad.data() });
+        const res = await rpc('decide_swap', { p_id: r.id, p_approve: true, p_note: $('#apn', el).value, p_sign: null });
         ping(); closeSheet(); toast(res === 'approved' ? '최종 승인되어 근무표에 반영했습니다' : '1차 승인했습니다. 2차 승인 요청을 보냈습니다');
         refreshCounts(); render();
       } catch (err) { toast(errText(err)); busy(e.target, false); }
