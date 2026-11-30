@@ -20,7 +20,7 @@ const DEFAULT_RULES = {
   enableMicroGroup:true,
   enableHolidayPartGroup:true,
   wardPhlebotomyMax:15,
-  wardPhlebotomyMonThu:9,
+  wardPhlebotomyMonThu:10,
   wardPhlebotomyTueWedFri:7,
   wardPhlebotomyTueWedFriNoLeave:8,
   approvalBodyFontSize:9,
@@ -919,7 +919,7 @@ function renderRules(){
   <section class="card"><h2>문서서류번호·문서관리번호</h2><div class="notice" style="margin-bottom:16px">각 문서의 기본번호와 주기를 따로 저장합니다. 번호 주기를 빈칸으로 선택하면 현재 번호 및 출력물 우측 번호가 공란으로 비워집니다.</div><div class="grid three">${docCard('night','야간근무표')}${docCard('holiday','휴일근무표')}${docCard('attendance','당직근태보고서')}</div></section>
   <section class="card"><h2>당직근태보고서 설정</h2><div class="grid three">${number('attendanceBodyFontSize','본문·표 글자 크기',7,12,'당직근태 표와 근무코드 글자 크기(pt)입니다.')}${number('attendanceSignFontSize','결재란 글자 크기',8,20,'마지막 장 결재란과 (서명)의 글자 크기(pt)입니다.')}${number('attendanceMarginTop','위 여백',0,25,'당직근태보고서 위쪽 여백(mm)입니다.')}${number('attendanceMarginRight','오른쪽 여백',0,25,'당직근태보고서 오른쪽 여백(mm)입니다.')}${number('attendanceMarginBottom','아래 여백',0,25,'당직근태보고서 아래쪽 여백(mm)입니다.')}${number('attendanceMarginLeft','왼쪽 여백',0,25,'당직근태보고서 왼쪽 여백(mm)입니다.')}</div><div class="grid three" style="margin-top:16px">${note('attendanceNoteEnabled','attendanceNote','당직근태보고서 하단 멘트','마지막 장에만 표시되며, 기본값은 미반영입니다.')}</div></section>
   <section class="card"><h2>당직근태 근무코드·설명</h2><div class="grid three">${code('attendanceCodeHolidayDay','평일·공휴일 주간 코드','기본 D')}${code('attendanceCodeWeekdayNight','평일야간 코드','기본 N')}${code('attendanceCodeSaturdaySpecial','토요일 코드','기본 H')}${code('attendanceCodeHolidayNight','평일·공휴일 야간 코드','기본 N2')}${code('attendanceCodeWeekendDay','토·일 주간 코드','기본 WD')}${code('attendanceCodeWeekendNight','토·일 야간 코드','기본 WN')}</div><div class="grid two" style="margin-top:16px">${legendText('attendanceLegendHolidayDay','D 설명·시간')}${legendText('attendanceLegendWeekdayNight','N 설명·시간')}${legendText('attendanceLegendSaturdaySpecial','H 설명·시간')}${legendText('attendanceLegendHolidayNight','N2 설명·시간')}${legendText('attendanceLegendWeekendDay','WD 설명·시간')}${legendText('attendanceLegendWeekendNight','WN 설명·시간')}</div><p class="hint">코드와 설명·근무시간을 각각 수정할 수 있으며, 당직근태보고서와 엑셀에 함께 반영됩니다.</p></section>
-  <section class="card"><h2>병동채혈 표시 인원</h2><div class="grid three">${number('wardPhlebotomyMax','일별 최대 표시 인원',1,30,'채혈근무표 한 날짜에 기록할 최대 인원입니다.')}${number('wardPhlebotomyMonThu','월·목 우선 표시',0,30,'월요일과 목요일에 강조할 앞 순번 수입니다.')}${number('wardPhlebotomyTueWedFriNoLeave','화·수·금 (채혈조 휴가자 없을 때)',0,30,'화·수·금요일에 병동채혈조 휴가자가 없으면 이 인원으로 채혈합니다.')}${number('wardPhlebotomyTueWedFri','화·수·금 (채혈조 휴가자 있을 때)',0,30,'화·수·금요일에 병동채혈조 휴가자가 1명이라도 있으면 이 인원으로 채혈합니다 (대체 없이 줄임).')}</div></section>`;
+  <section class="card"><h2>병동채혈 표시 인원</h2><div class="grid three">${number('wardPhlebotomyMax','일별 최대 표시 인원',1,30,'채혈근무표 한 날짜에 기록할 최대 인원입니다.')}${number('wardPhlebotomyMonThu','월·목 채혈 인원',0,30,'월요일과 목요일 병동채혈 인원입니다. 휴가자가 있으면 다음 순번이 채웁니다.')}${number('wardPhlebotomyTueWedFriNoLeave','화·수·금 (채혈조 휴가자 없을 때)',0,30,'화·수·금요일에 병동채혈조 휴가자가 없으면 이 인원으로 채혈합니다.')}${number('wardPhlebotomyTueWedFri','화·수·금 (채혈조 휴가자 있을 때)',0,30,'화·수·금요일에 병동채혈조 휴가자가 1명이라도 있으면 이 인원으로 채혈합니다 (대체 없이 줄임).')}</div></section>`;
 }
 
 function renderHolidays(){
@@ -2169,14 +2169,15 @@ function wardLeaveCount(key){
   const grp=new Set(effectiveGroup('병동채혈조'));
   return new Set(activeLeaves().filter(l=>grp.has(l.name)&&!LEAVE_KEEP_DUTY.has(l.type||'연차')&&key>=l.start&&key<=leaveEnd(l)).map(l=>l.name)).size;
 }
-// 화·수·금: 채혈조 휴가자 없으면 8명, 휴가자 있으면 7명 / 월·목: 9명
+// 화·수·금: 채혈조 휴가자 없으면 8명, 휴가자 있으면(몇 명이든) 7명 / 월·목: 10명 (휴가자는 다음 순번이 채움)
 function wardNeed(x,rules,opt){
   if(!x||x.isHoliday)return 0;
   const r={...DEFAULT_RULES,...(rules||{})};
-  if(['월','목'].includes(x.dayName))return Number(r.wardPhlebotomyMonThu)||0;
+  if(['월','목'].includes(x.dayName))return WARD_LEGACY?9:(Number(r.wardPhlebotomyMonThu)||0);
   if(['화','수','금'].includes(x.dayName)){
     const withLeave=Number(r.wardPhlebotomyTueWedFri)||0,noLeave=Number(r.wardPhlebotomyTueWedFriNoLeave)||withLeave;
-    if(opt==='leave'||WARD_LEGACY)return withLeave;
+    if(WARD_LEGACY)return 7;
+    if(opt==='leave')return withLeave;
     if(opt==='noleave')return noLeave;
     return wardLeaveCount(x.key)>0?withLeave:noLeave;
   }
@@ -2518,6 +2519,14 @@ function bindLeaveSync(){
     if(t.matches('[data-sync-field]')){const c=syncConf(),f=t.dataset.syncField;c[f]=t.type==='checkbox'?t.checked:String(t.value||'').trim();saveSyncConf(c);directStart();toast('연동 설정을 저장했습니다.');if(f==='autoDirect')render();return}
   });
   if(!state.appPublished){appPub();saveState()}
+  // 2026-11-30 병동채혈 인원 규칙: 월·목 10명, 화·수·금 8명(휴가자 있으면 7명) — 저장된 규칙·근무버전에 한 번 적용
+  if(!state.wardRuleV2){
+    const fix=r=>{if(!r)return;r.wardPhlebotomyMonThu=10;r.wardPhlebotomyTueWedFri=7;r.wardPhlebotomyTueWedFriNoLeave=8};
+    state.rules=state.rules||structuredClone(DEFAULT_RULES);fix(state.rules);
+    if(state.schedule)fix(state.schedule.rules);
+    (state.scheduleVersions||[]).forEach(v=>fix(v.schedule&&v.schedule.rules));
+    state.wardRuleV2=true;saveState();
+  }
   directStart();
   setTimeout(()=>{autoResume(false).then(ok=>{if(!ok&&AUTO.status==='허용 필요')null})},600);
   const c=syncConf();
