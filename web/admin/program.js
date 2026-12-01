@@ -908,13 +908,23 @@ function renderGroups(){
       const baseIndex=base.indexOf(name);
       // 나이트조: 1·2번 한 조, 3·4번 한 조 … (보기만 묶음)
       const night=meta.key==='나이트조',pair=Math.floor(effectiveIndex/2)+1,firstOfPair=effectiveIndex%2===0;
-      const pairStyle=night?`style="background:${pair%2?'#eef4fb':'#fbf8ef'};${firstOfPair&&effectiveIndex?'border-top:2px solid #9fb6cf;':''}"`:'';
-      return `<li class="group-row" ${pairStyle} data-group="${esc(meta.key)}" data-index="${baseIndex}" tabindex="0"><span class="drag-handle" draggable="true" data-group="${esc(meta.key)}" data-index="${baseIndex}" role="button" tabindex="0" aria-label="${esc(name)} 순서 끌어서 이동" title="잡아서 원하는 위치로 이동">⋮⋮</span>${night?`<span class="order" style="min-width:44px;font-weight:700;color:#185FA5">${firstOfPair?pair+'조':''}</span>`:''}<span class="order">${effectiveIndex+1}</span><strong class="group-person" title="${esc(name)}">${esc(name)}</strong><span class="row-actions"><button class="btn small danger" data-action="group-remove" title="조에서 삭제">삭제</button></span></li>`;
+      const npCls=night?` np ${firstOfPair?'np-first':'np-second'} ${pair%2?'np-odd':'np-even'}`:'';
+      const badge=night?`<span class="np-badge"${firstOfPair?'':' style="visibility:hidden"'}>${pair}조</span>`:'';
+      return `<li class="group-row${npCls}" data-group="${esc(meta.key)}" data-index="${baseIndex}" tabindex="0"><span class="drag-handle" draggable="true" data-group="${esc(meta.key)}" data-index="${baseIndex}" role="button" tabindex="0" aria-label="${esc(name)} 순서 끌어서 이동" title="잡아서 원하는 위치로 이동">⋮⋮</span><span class="order">${effectiveIndex+1}</span><strong class="group-person" title="${esc(name)}">${night?badge:''}${esc(name)}</strong><span class="row-actions"><button class="btn small danger" data-action="group-remove" title="조에서 삭제">삭제</button></span></li>`;
     }).join('');
     return `<section class="group-card"><div class="group-title"><div><strong>${esc(meta.label)}</strong><small> ${list.length}명${meta.key==='나이트조'?` · ${Math.ceil(list.length/2)}개 조`:''}</small></div><div style="display:flex;align-items:center;gap:5px">${meta.key==='나이트조'?'<button class="btn small" data-action="night-pair-edit">나이트조 편성 변경</button>':''}${meta.rotates?`<span class="pill green">시작 +${offset}</span>`:'<span class="pill">참조조</span>'}</div></div><ol class="group-list">${rows||'<li class="empty">등록된 인원이 없습니다.</li>'}</ol><div class="group-foot"><select data-new-group="${esc(meta.key)}"><option value="">이름 선택</option>${options}</select><button class="btn small" data-action="group-add" data-group="${esc(meta.key)}">추가</button>${meta.rotates?`<button class="btn small" data-action="group-offset" data-group="${esc(meta.key)}">다음</button>`:''}</div></section>`;
   }).join('');
   return viewHeader('조 편성·순서','하단에서 이름을 추가하고, 등록된 이름은 끌어서 순서 이동하거나 삭제합니다.',`<button class="btn" data-action="rotation-undo">이전 순번</button><button class="btn primary" data-action="advance-rotation">전체 다음 순번</button>`)+`
   <div class="rotation-banner"><div><strong>${state.settings.round+1}차 순환 순서</strong><small>넓은 화면에서는 조 카드 5개가 한 줄에 표시됩니다. 왼쪽 점 손잡이로 순서를 옮기세요.</small></div><span class="pill">이름 선택 추가 · 드래그 이동 · 삭제</span></div>
+  <style>
+  .group-row.np{border-bottom:0;border-left:4px solid #7F77DD;padding-left:4px}
+  .group-row.np-odd{background:#EEEDFE}.group-row.np-even{background:#F6F5FD;border-left-color:#AFA9EC}
+  .group-row.np-first{border-radius:8px 8px 0 0;margin-top:7px}
+  .group-row.np-first:first-child{margin-top:0}
+  .group-row.np-second{border-radius:0 0 8px 8px;border-top:1px dashed #CECBF6}
+  .np-badge{display:inline-block;min-width:30px;margin-right:6px;padding:0 5px;border-radius:999px;background:#534AB7;color:#fff;font-size:10px;font-weight:700;line-height:17px;text-align:center;vertical-align:1px}
+  .group-row.np-even .np-badge{background:#7F77DD}
+  </style>
   <div class="group-grid">${cards}</div>`;
 }
 
