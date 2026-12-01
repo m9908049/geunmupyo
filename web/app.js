@@ -435,7 +435,7 @@ async function vAll() {
   const days = daysOf(S.month);
   const cells = [];
   // 같은 파트 동료의 근무·휴가를 날짜 옆 작은 그림으로 (기사장 등 파트 없는 관리자는 모든 휴가)
-  const myPart = String(S.me.part || '').trim();
+  const myPart = String(S.me.part || '').trim() === '기사장' ? '' : String(S.me.part || '').trim(); // 기사장은 파트 없음과 같이 (모든 휴가)
   const partIds = new Set(myPart ? S.staff.filter((x) => x.id !== S.me.id && String(x.part || '').trim() === myPart).map((x) => x.id) : []);
   const allLeaveView = !myPart && isAdmin();
   for (let k = 0; k < first; k++) cells.push('<div class="cal-cell empty"></div>');
@@ -551,7 +551,7 @@ async function vLeave() {
         ${l.sub_staff_id ? `<span class="muted"> · 채혈 대체 ${esc(nameOf(l.sub_staff_id))}</span>` : ''}${l.note ? `<div class="muted">${esc(l.note)}</div>` : ''}</div>
         ${l.leave_date >= today() ? `<button class="b sec sm" data-del="${l.id}">취소</button>` : ''}</div>`).join('') : '<p class="muted">등록된 휴가가 없습니다.</p>'}
     </div>
-    <div class="card">${monthBar('lm')}<h3>이 달 휴가자${isAdmin() ? '' : String(S.me.part || '').trim() ? ` (${esc(String(S.me.part).trim())} 파트)` : ' (본인)'}</h3>
+    <div class="card">${monthBar('lm')}<h3>이 달 휴가자${isAdmin() ? '' : String(S.me.part || '').trim() && String(S.me.part).trim() !== '기사장' ? ` (${esc(String(S.me.part).trim())} 파트)` : ' (본인)'}</h3>
       ${all.length ? all.map((l) => `<div class="day"><div class="d ${dayClass(l.leave_date)}">${kd(l.leave_date)}</div><div>${esc(nameOf(l.staff_id))} · ${esc(l.kind)}</div></div>`).join('') : '<p class="muted">없음</p>'}
     </div>`,
     mount: (v) => {
