@@ -418,7 +418,7 @@ function dayClass(d) { const w = parse(d).getDay(); return w === 0 ? 'sun' : w =
 
 async function vAll() {
   const [from, to] = monthRange(S.month);
-  const [shifts, leaves, queue, base, ovr, needs] = await Promise.all([getShifts(from, to), getLeaves(from, to),
+  const [shifts, leaves, queue, base, ovr, needs] = await Promise.all([getShifts(addDays(from, -1), to), getLeaves(from, to),
     S.bloodOn ? q(sb.from('blood_queue').select('*').gte('work_date', from).lte('work_date', to).order('pos')) : [],
     S.bloodOn ? q(sb.from('blood_base').select('*').gte('work_date', from).lte('work_date', to)) : [],
     S.bloodOn ? q(sb.from('blood_override').select('*').gte('work_date', from).lte('work_date', to)).catch(() => []) : [],
@@ -448,12 +448,16 @@ async function vAll() {
     const myLeave = lv.some((l) => l.staff_id === S.me.id);
     const duty = ss.filter((x) => !typeOf(x.shift_type).is_blood).length;
     const pWork = myPart && ss.some((x) => partIds.has(x.staff_id) && !typeOf(x.shift_type).is_blood);
+    // 같은 파트 동료의 야간(N1·N2)과 다음날 야간 오프
+    const isNight = (x) => /^N[12]$/.test(x.shift_type);
+    const pNight = myPart && ss.some((x) => partIds.has(x.staff_id) && isNight(x));
+    const pOff = myPart && shifts.some((x) => x.work_date === addDays(d, -1) && partIds.has(x.staff_id) && isNight(x));
     const pLeave = allLeaveView ? lv.some((l) => l.staff_id !== S.me.id) : myPart && lv.some((l) => partIds.has(l.staff_id));
     cells.push(`<button class="cal-cell${d === S.selDate ? ' sel' : ''}${d === today() ? ' today' : ''}" data-day="${d}">
       <span class="cal-top"><span class="cal-num ${dayClass(d)}">${parse(d).getDate()}</span>${pWork ? ICON_WORK : ''}${pLeave ? ICON_LEAVE : ''}</span>
       ${mine.map((x) => `<span class="cal-me" style="background:${typeOf(x.shift_type).color}">${esc(x.shift_type === '병동채혈' ? '채혈' : x.shift_type)}</span>`).join('')}
       ${myLeave ? '<span class="cal-me" style="background:#888780">휴가</span>' : ''}
-      <span class="cal-dots">${duty ? `<i>${duty}</i>` : ''}${allLeaveView && lv.length ? `<em>휴${lv.length}</em>` : ''}</span></button>`);
+      <span class="cal-dots">${duty ? `<i>${duty}</i>` : ''}${pNight ? '<b class="pn" title="같은 파트 야간">N</b>' : ''}${pOff ? '<b class="po" title="같은 파트 야간 오프">오프</b>' : ''}${allLeaveView && lv.length ? `<em>휴${lv.length}</em>` : ''}</span></button>`);
   }
   // 선택한 날짜 상세
   const d = S.selDate;
@@ -493,7 +497,7 @@ async function vAll() {
     html: `<div class="card">${monthBar('am')}
       <div class="cal-head">${[...DOW].map((w, k) => `<span class="${k === 0 ? 'sun' : k === 6 ? 'sat' : ''}">${w}</span>`).join('')}</div>
       <div class="cal">${cells.join('')}</div>
-      <p class="muted" style="margin:8px 0 0">색 칸 = 내 근무 · 숫자 = 그날 야간·주말 근무 인원${myPart && !allLeaveView ? ` · ${ICON_WORK} = ${esc(myPart)} 파트 동료 근무 · ${ICON_LEAVE} = ${esc(myPart)} 파트 동료 휴가` : allLeaveView ? ` · ${ICON_LEAVE} = 휴가자 있음` : ''}${allLeaveView ? ' · 휴 = 휴가자 수' : ''}${!myPart && !allLeaveView ? '<br>소속파트가 등록되면 같은 파트 동료의 근무·휴가가 표시됩니다.' : ''}</p></div>${detail}`,
+      <p class="muted" style="margin:8px 0 0">색 칸 = 내 근무 · 숫자 = 그날 야간·주말 근무 인원${myPart && !allLeaveView ? ` · ${ICON_WORK} = ${esc(myPart)} 파트 동료 근무 · ${ICON_LEAVE} = ${esc(myPart)} 파트 동료 휴가 · <b class="pn">N</b> = 파트 동료 야간 · <b class="po">오프</b> = 다음날 야간 오프` : allLeaveView ? ` · ${ICON_LEAVE} = 휴가자 있음` : ''}${allLeaveView ? ' · 휴 = 휴가자 수' : ''}${!myPart && !allLeaveView ? '<br>소속파트가 등록되면 같은 파트 동료의 근무·휴가가 표시됩니다.' : ''}</p></div>${detail}`,
     mount: (v) => {
       bindMonthBar(v, 'am');
       $$('[data-day]', v).forEach((b) => b.onclick = () => { S.selDate = b.dataset.day; render(); });
