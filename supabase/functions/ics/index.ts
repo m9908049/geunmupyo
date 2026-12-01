@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
   const now = utc(new Date());
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//geunmupyo//KO", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
-    `X-WR-CALNAME:${meId ? "내 근무" : "근무표"}`, "X-WR-TIMEZONE:Asia/Seoul", "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+    `X-WR-CALNAME:${meId ? "KU LabDuty 내 근무" : "KU LabDuty 근무표"}`, "X-WR-TIMEZONE:Asia/Seoul", "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
   ];
   for (const s of shifts ?? []) {
     const t = tmap.get(s.shift_type);

@@ -4,8 +4,8 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', (event) => {
   let d = {};
-  try { d = event.data ? event.data.json() : {}; } catch { d = { title: '근무표', body: event.data && event.data.text() }; }
-  event.waitUntil(self.registration.showNotification(d.title || '근무표', {
+  try { d = event.data ? event.data.json() : {}; } catch { d = { title: 'KU LabDuty', body: event.data && event.data.text() }; }
+  event.waitUntil(self.registration.showNotification(d.title || 'KU LabDuty', {
     body: d.body || '',
     icon: 'icon-192.png',
     badge: 'icon-192.png',

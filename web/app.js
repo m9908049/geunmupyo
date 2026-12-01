@@ -252,6 +252,7 @@ async function showLogin() {
   try { needs = (await fnCall('admin-users', { action: 'status' })).needsBootstrap; } catch { /* 무시 */ }
   if (needs) return showBootstrap();
   $('#view').innerHTML = `<div class="card" style="max-width:420px;margin:30px auto">
+    <div style="text-align:center;margin-bottom:14px"><img src="icon-192.png?v=2" alt="" style="width:72px;height:72px;border-radius:18px"><div style="font-size:26px;font-weight:800;color:#8B1034;margin-top:8px">KU LabDuty</div><div class="muted">고대의료원 안산병원 · 진단검사의학과 근무표</div></div>
     <h3>로그인</h3>
     <form id="lf">
       <label>사번</label><input id="emp" autocomplete="username" autocapitalize="off" required>
@@ -346,11 +347,11 @@ async function vHome() {
 
   let notice = '';
   if (isIOS() && !standalone()) {
-    notice = `<div class="notice"><b>아이폰 알림 받는 법</b><br>사파리 아래쪽 <b>공유 버튼(□↑)</b> → <b>홈 화면에 추가</b> → 홈 화면의 <b>근무표</b> 아이콘으로 다시 열고 로그인 → <b>알림 켜기</b>를 누르세요.</div>`;
+    notice = `<div class="notice"><b>아이폰 알림 받는 법</b><br>사파리 아래쪽 <b>공유 버튼(□↑)</b> → <b>홈 화면에 추가</b> → 홈 화면의 <b>KU LabDuty</b> 아이콘으로 다시 열고 로그인 → <b>알림 켜기</b>를 누르세요.</div>`;
   } else if (ps === 'off') {
     notice = `<div class="notice">근무변경 요청·근무 알림을 받으려면 알림을 켜주세요.<button class="b full" id="pushOn">알림 켜기</button></div>`;
   } else if (ps === 'denied') {
-    notice = `<div class="notice">알림이 차단되어 있습니다. 휴대폰 설정 → 근무표(또는 브라우저) → 알림을 허용해 주세요.</div>`;
+    notice = `<div class="notice">알림이 차단되어 있습니다. 휴대폰 설정 → KU LabDuty(또는 브라우저) → 알림을 허용해 주세요.</div>`;
   } else if (ps === 'on') {
     notice = `<div class="notice ok">알림이 켜져 있습니다. <button class="b sec sm" id="pushTest">테스트 알림 보내기</button></div>`;
   }
