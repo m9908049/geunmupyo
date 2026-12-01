@@ -544,11 +544,14 @@ async function vLeave() {
   ]);
   return {
     html: `<div class="card"><h3>휴가 등록</h3><form id="lvf">
-      <label>날짜</label><input type="date" id="ld" required min="${today()}" value="${today()}">
+      <div class="row" style="gap:8px"><div class="grow"><label>시작일</label><input type="date" id="ld" required min="${today()}" value="${today()}"></div>
+        <div class="grow"><label>종료일</label><input type="date" id="ld2" required min="${today()}" value="${today()}"></div></div>
+      <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="lskip" checked style="width:auto;margin:0"> 주말·공휴일 제외</label>
+      <p class="muted" id="lcount" style="margin:4px 0 0"></p>
       <label>종류</label><select id="lk">${LEAVE_KINDS.map((k) => `<option>${k}</option>`).join('')}</select>
       <label>메모 (선택)</label><input id="ln" maxlength="100">
       <p class="muted">${S.bloodOn ? '병동채혈 날에 휴가를 넣으면 다음 순번 대기자에게 자동으로 대체 알림이 갑니다. ' : ''}야간·주말 근무일은 근무변경을 먼저 신청하세요.</p>
-      <button class="b full">휴가 등록</button></form></div>
+      <button class="b full" style="margin-top:8px">휴가 등록</button></form></div>
     <div class="card"><h3>내 휴가</h3>
       ${mine.length ? mine.map((l) => `<div class="item row"><div class="grow"><b>${kd(l.leave_date)}</b> ${esc(l.kind)}
         ${l.sub_staff_id ? `<span class="muted"> · 채혈 대체 ${esc(nameOf(l.sub_staff_id))}</span>` : ''}${l.note ? `<div class="muted">${esc(l.note)}</div>` : ''}</div>
@@ -560,10 +563,42 @@ async function vLeave() {
     mount: (v) => {
       bindMonthBar(v, 'lm');
       $('#lvf', v).onsubmit = async (e) => {
-        e.preventDefault(); const btn = $('#lvf button', v); busy(btn, true);
-        try { await rpc('add_leave', { p_date: $('#ld', v).value, p_kind: $('#lk', v).value, p_note: $('#ln', v).value, p_staff: null }); ping(); toast('휴가가 등록되었습니다'); render(); }
-        catch (err) { toast(errText(err)); busy(btn, false); }
+        e.preventDefault();
+        const dates = await leaveDates();
+        if (!dates.length) return toast('등록할 날짜가 없습니다. 기간을 확인하세요');
+        if (dates.length > 31) return toast('한 번에 31일까지 등록할 수 있습니다');
+        if (dates.length > 1 && !confirm(`${dates.length}일 휴가를 등록할까요?\n\n${dates.map(kd).join(', ')}`)) return;
+        const btn = $('#lvf button.b', v); busy(btn, true);
+        const ok = [], fail = [];
+        for (const d of dates) {
+          try { await rpc('add_leave', { p_date: d, p_kind: $('#lk', v).value, p_note: $('#ln', v).value, p_staff: null }); ok.push(d); }
+          catch (err) { fail.push(`${kd(d)}: ${errText(err)}`); }
+        }
+        ping();
+        if (fail.length) alert(`${ok.length}일 등록, ${fail.length}일은 등록하지 못했습니다.\n\n${fail.join('\n')}`);
+        else toast(ok.length > 1 ? `${ok.length}일 휴가가 등록되었습니다` : '휴가가 등록되었습니다');
+        render();
       };
+      // 기간 → 날짜 목록 (주말·공휴일 제외 시: 토·일, 그리고 평일인데 휴일 근무(F1·F2·H·J)가 잡힌 날 제외)
+      const leaveDates = async () => {
+        const a = $('#ld', v).value, b = $('#ld2', v).value || a;
+        if (!a || b < a) return [];
+        const all = []; for (let d = a; d <= b && all.length < 60; d = addDays(d, 1)) all.push(d);
+        if (!$('#lskip', v).checked) return all;
+        let hol = new Set();
+        try {
+          const hs = await q(sb.from('shifts').select('work_date').gte('work_date', a).lte('work_date', b).in('shift_type', ['F1', 'F2', 'H', 'J']));
+          hol = new Set(hs.map((x) => x.work_date));
+        } catch { /* 공휴일 확인 실패 시 주말만 제외 */ }
+        return all.filter((d) => { const w = parse(d).getDay(); return w !== 0 && w !== 6 && !hol.has(d); });
+      };
+      const showCount = async () => {
+        if ($('#ld2', v).value < $('#ld', v).value) $('#ld2', v).value = $('#ld', v).value;
+        $('#ld2', v).min = $('#ld', v).value;
+        const ds = await leaveDates();
+        $('#lcount', v).textContent = ds.length > 1 ? `${ds.length}일 등록 (${kd(ds[0])} ~ ${kd(ds[ds.length - 1])})` : ds.length ? '' : '등록할 날짜가 없습니다';
+      };
+      ['#ld', '#ld2', '#lskip'].forEach((k) => { $(k, v).onchange = showCount; });
       $$('[data-del]', v).forEach((b) => b.onclick = async () => {
         if (!confirm('이 휴가를 취소할까요?')) return;
         try { await rpc('delete_leave', { p_id: Number(b.dataset.del) }); ping(); toast('취소했습니다'); render(); } catch (err) { toast(errText(err)); }
