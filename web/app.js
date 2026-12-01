@@ -130,7 +130,13 @@ async function loadBase() {
   ]);
   S.staff = staff; S.types = types;
   try { const g = await rpc('get_settings'); S.bloodOn = g.blood_enabled !== false; S.form = g; } catch { S.bloodOn = true; S.form = {}; }
-  try { S.holidays = new Set((await q(sb.from('holidays').select('day'))).map((x) => x.day)); } catch { S.holidays = new Set(); }
+  // 공휴일: 프로그램 휴일 등록 + (보조) 평일인데 휴일 근무(F1·F2·H·J)가 잡힌 날
+  S.holidays = new Set();
+  try { (await q(sb.from('holidays').select('day'))).forEach((x) => S.holidays.add(x.day)); } catch { /* 없음 */ }
+  try {
+    const hs = await q(sb.from('shifts').select('work_date').in('shift_type', ['F1', 'F2', 'H', 'J']).gte('work_date', addDays(today(), -400)).lte('work_date', addDays(today(), 400)));
+    hs.forEach((x) => { const w = parse(x.work_date).getDay(); if (w !== 0 && w !== 6) S.holidays.add(x.work_date); });
+  } catch { /* 없음 */ }
 }
 const getShifts = async (from, to, staffId) => {
   let x = sb.from('shifts').select('*').gte('work_date', from).lte('work_date', to).order('work_date');
