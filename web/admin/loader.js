@@ -140,6 +140,7 @@
           p: roster.map((s) => ({ emp: String(s.id || '').trim(), name: s.name, active: s.active !== false })),
         });
         if (re) throw new Error('직원명단 맞추기 실패: ' + re.message);
+        if (Array.isArray(p.holidays)) await sb.rpc('sync_holidays', { p: p.holidays });
         await sb.rpc('sync_roster_parts', { p: roster.map((s) => ({ emp: String(s.id || '').trim(), part: s.part || '' })) });
         const { data: j, error } = await sb.rpc('publish_schedule_v2', { p });
         if (error) throw new Error(error.message);
@@ -159,6 +160,6 @@
   cloud(serverAt ? '서버와 연결됨' : '서버에 아직 데이터 없음');
   closeOverlay();
   const sc = document.createElement('script');
-  sc.src = 'program.js?v=12';
+  sc.src = 'program.js?v=13';
   document.body.appendChild(sc);
 })();

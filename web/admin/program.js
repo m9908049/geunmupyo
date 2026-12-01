@@ -2342,7 +2342,7 @@ function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('kumc-d
 async function idbGet(k){try{const db=await idbOpen();return await new Promise(res=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch(e){return null}}
 async function idbSet(k,v){try{const db=await idbOpen();return await new Promise(res=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res(true);t.onerror=()=>res(false)})}catch(e){return false}}
 function autoSupported(){return typeof window.showDirectoryPicker==='function'}
-function pubSig(p){return strHash(JSON.stringify({d:p.duties,c:p.changes,l:p.leaves,i:p.included,s:p.staff,w:p.ward,r:p.roster,g:p.wardGroup,wl:p.wardList}))}
+function pubSig(p){return strHash(JSON.stringify({d:p.duties,c:p.changes,l:p.leaves,i:p.included,s:p.staff,w:p.ward,r:p.roster,g:p.wardGroup,wl:p.wardList,h:p.holidays}))}
 function strHash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return String(h>>>0)}
 async function autoConnect(){
   if(!autoSupported())throw new Error('이 브라우저는 폴더 자동 연결을 지원하지 않습니다. 크롬(또는 엣지) 최신 버전에서 열어 주세요.');
@@ -2424,6 +2424,7 @@ function buildPublishPayload(){
     period:{start:sc.startDate,end:sc.endDate},
     dates:sc.dates.map(x=>({key:x.key,dow:x.dow,isHoliday:!!x.isHoliday,reg:!!x.registeredHoliday})),
     staff:scheduleStaffList().map(s=>({name:s.name,id:String(s.id||''),contractEnd:s.contractEnd||'',dutyStart:s.dutyStart||''})),
+    holidays:[...new Set(state.holidays||[])].filter(Boolean).sort(),
     roster:(state.staff||[]).map(s=>({name:s.name,id:String(s.id||'').trim(),active:s.active!==false,part:s.part||''})),
     duties:sc.duties,removedByLeave:removed,
     ward:{order,need,needLeave,needNoLeave,ineligible:inelig},weekdayDTargets:dTargets,

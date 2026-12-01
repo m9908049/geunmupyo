@@ -130,6 +130,7 @@ async function loadBase() {
   ]);
   S.staff = staff; S.types = types;
   try { const g = await rpc('get_settings'); S.bloodOn = g.blood_enabled !== false; S.form = g; } catch { S.bloodOn = true; S.form = {}; }
+  try { S.holidays = new Set((await q(sb.from('holidays').select('day'))).map((x) => x.day)); } catch { S.holidays = new Set(); }
 }
 const getShifts = async (from, to, staffId) => {
   let x = sb.from('shifts').select('*').gte('work_date', from).lte('work_date', to).order('work_date');
@@ -417,7 +418,7 @@ function daysOf(month) {
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
   return out;
 }
-function dayClass(d) { const w = parse(d).getDay(); return w === 0 ? 'sun' : w === 6 ? 'sat' : ''; }
+function dayClass(d) { const w = parse(d).getDay(); return w === 0 || (S.holidays && S.holidays.has(d)) ? 'sun' : w === 6 ? 'sat' : ''; } // 공휴일은 일요일 색
 
 async function vAll() {
   const [from, to] = monthRange(S.month);
