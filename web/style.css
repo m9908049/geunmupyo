@@ -88,3 +88,5 @@ table.t th,table.t td{border-bottom:1px solid var(--line);padding:6px 4px;text-a
 @media(min-width:700px){.pi{width:15px;height:15px}}
 .cal-dots .pn{color:#fff;background:#3C3489;border-radius:3px;padding:0 3px;font-weight:700}.cal-dots .po{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px;font-weight:600}
 p .pn{color:#fff;background:#3C3489;border-radius:3px;padding:0 3px}p .po{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px}
+.cal-myleave{display:flex;align-items:center;justify-content:center;gap:2px;background:#FAEEDA;border-radius:4px;font-size:11px;line-height:16px;color:#854F0B;font-weight:600}.cal-myleave .pi{width:14px;height:14px}
+@media(min-width:700px){.cal-myleave{font-size:12px;line-height:18px}.cal-myleave .pi{width:16px;height:16px}}
