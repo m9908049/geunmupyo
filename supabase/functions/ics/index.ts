@@ -23,7 +23,7 @@ Deno.serve(async (req) => {
   const from = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
   const to = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
 
-  const { data: staff } = await sb.from("staff").select("id,name,emp_no");
+  const { data: staff } = await sb.from("staff").select("id,name,emp_no,blood_view");
   const { data: types } = await sb.from("shift_types").select("*");
   const names = new Map((staff ?? []).map((s) => [s.id, s.name]));
   const tmap = new Map((types ?? []).map((t) => [t.name, t]));
@@ -35,7 +35,8 @@ Deno.serve(async (req) => {
   if (meId) { sq = sq.eq("staff_id", meId); lq = lq.eq("staff_id", meId); }
   const [{ data: shiftsAll }, { data: leaves }] = await Promise.all([sq, lq]);
   const { data: bl } = await sb.from("app_settings").select("value").eq("key", "blood_enabled").maybeSingle();
-  const bloodOn = (bl?.value ?? "true") === "true";
+  const meBlood = meId ? (staff ?? []).find((s) => s.id === meId)?.blood_view !== false : true;
+  const bloodOn = (bl?.value ?? "true") === "true" && meBlood;  // 전체 설정 + 본인 설정
   const shifts = (shiftsAll ?? []).filter((s) => bloodOn || !tmap.get(s.shift_type)?.is_blood);
 
   const now = utc(new Date());

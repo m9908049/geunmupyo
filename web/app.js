@@ -129,7 +129,10 @@ async function loadBase() {
     q(sb.from('shift_types').select('*').order('sort')),
   ]);
   S.staff = staff; S.types = types;
-  try { const g = await rpc('get_settings'); S.bloodOn = g.blood_enabled !== false; S.form = g; } catch { S.bloodOn = true; S.form = {}; }
+  if (S.me) S.me = S.staff.find((x) => x.id === S.me.id) || S.me;
+  try { const g = await rpc('get_settings'); S.bloodGlobal = g.blood_enabled !== false; S.form = g; } catch { S.bloodGlobal = true; S.form = {}; }
+  // 병동채혈: 전체 설정이 켜져 있고, 본인도 켜 둔 경우에만 보임
+  S.bloodOn = S.bloodGlobal && (!S.me || S.me.blood_view !== false);
   // 공휴일: 프로그램 휴일 등록 + (보조) 평일인데 휴일 근무(F1·F2·H·J)가 잡힌 날
   S.holidays = new Set();
   try { (await q(sb.from('holidays').select('day'))).forEach((x) => S.holidays.add(x.day)); } catch { /* 없음 */ }
@@ -195,14 +198,14 @@ async function afterLogin(user) {
 
 function route() {
   const h = (location.hash || '#home').slice(1);
-  S.tab = ['home', 'all', 'leave', 'swap', 'admin'].includes(h) && (h !== 'admin' || isAdmin()) ? h : 'home';
+  S.tab = ['home', 'all', 'leave', 'swap', 'admin'].includes(h) ? h : 'home';
   renderTabs(); render();
 }
 
 function renderTabs() {
   if (!S.me) { $('#tabs').innerHTML = ''; return; }
   const tabs = [['home', '내 근무'], ['all', '전체 근무'], ['leave', '휴가'], ['swap', '근무변경']];
-  if (isAdmin()) tabs.push(['admin', '관리']);
+  tabs.push(['admin', '관리']);
   $('#tabs').innerHTML = tabs.map(([k, l]) => {
     const n = k === 'swap' ? S.counts.swap : k === 'admin' ? S.counts.admin : 0;
     return `<button class="${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${n ? `<span class="dot">${n}</span>` : ''}</button>`;
@@ -799,7 +802,23 @@ function signSheet(r) {
 }
 
 /* ───── 화면: 관리 ───── */
+// 모든 사용자: 병동채혈 보기·알림 (본인만)
+function bloodViewCard() {
+  const mine = !S.me || S.me.blood_view !== false;
+  return `<div class="card"><h3>병동채혈 사용</h3>
+    <label style="display:flex;gap:10px;align-items:center;font-size:15px"><input type="checkbox" id="myBlood" style="width:22px;height:22px;margin:0" ${mine ? 'checked' : ''}> 병동채혈 근무·변동·알림 보기</label>
+    <p class="muted">끄면 <b>내 화면</b>에서 병동채혈 근무·대기 순번·채혈 변동이 보이지 않고, 병동채혈 알림도 오지 않습니다. 다른 사람에게는 영향이 없습니다.${S.bloodGlobal ? '' : '<br><b>지금은 관리자가 병동채혈 기능 전체를 꺼 두었습니다.</b>'}</p></div>`;
+}
+function bindBloodView(v) {
+  const c = $('#myBlood', v); if (!c) return;
+  c.onchange = async () => {
+    try { await rpc('set_my_blood_view', { p_on: c.checked }); S.me.blood_view = c.checked; S.bloodOn = S.bloodGlobal && c.checked; toast(c.checked ? '병동채혈을 켰습니다' : '병동채혈을 껐습니다'); }
+    catch (e) { c.checked = !c.checked; toast(errText(e)); }
+  };
+}
+
 async function vAdmin() {
+  if (!isAdmin()) { await loadBase(); return { html: bloodViewCard(), mount: bindBloodView }; }
   if (!['pending', 'staff', 'types', 'settings'].includes(S.adminTab)) S.adminTab = 'pending';
   const tabs = [['pending', '승인'], ['staff', '직원·권한'], ['types', '근무유형'], ['settings', '설정·알림 테스트']];
   const head = `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div class="grow"><b>근무표 작성 프로그램</b><div class="muted">근무 생성·변경·휴가·결재문서·당직근태. 저장하면 앱과 캘린더에 바로 반영됩니다. (PC 권장)</div></div>
@@ -807,8 +826,8 @@ async function vAdmin() {
     <div class="row" style="margin-bottom:10px">${tabs.map(([k, l]) => `<button class="b sm ${S.adminTab === k ? '' : 'sec'}" data-at="${k}">${l}${k === 'pending' && S.counts.admin ? ` (${S.counts.admin})` : ''}</button>`).join('')}</div>`;
   const body = await ({ pending: aPending, staff: aStaff, types: aTypes, settings: aSettings }[S.adminTab])();
   return {
-    html: head + body.html,
-    mount: (v) => { $$('[data-at]', v).forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; render(); }); body.mount && body.mount(v); },
+    html: head + body.html + (S.adminTab === 'settings' ? bloodViewCard() : ''),
+    mount: (v) => { $$('[data-at]', v).forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; render(); }); body.mount && body.mount(v); bindBloodView(v); },
   };
 }
 
@@ -897,8 +916,8 @@ async function aSettings() {
   const active = S.staff.filter((x) => x.active);
   const on = active.filter((x) => (byId.get(x.id) || {}).devices > 0).length;
   return {
-    html: `<div class="card"><h3>병동채혈</h3>
-      <label style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" id="bloodOn" style="width:auto" ${S.bloodOn ? 'checked' : ''}> <b>병동채혈 사용</b></label>
+    html: `<div class="card"><h3>병동채혈 (전체 직원)</h3>
+      <label style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" id="bloodOn" style="width:auto" ${S.bloodGlobal ? 'checked' : ''}> <b>병동채혈 사용</b></label>
       <p class="muted">체크하면 병동채혈자·채혈 변동·대기 순번이 근무표에 보이고, 휴가 시 자동 대체와 채혈 알림(전날 17시, 대체·변경 알림)이 동작합니다. 체크를 끄면 모두 숨기고 채혈 알림도 보내지 않습니다. (채혈 데이터는 지워지지 않습니다)</p></div>
     <div class="card"><h3>당직 변경 신청서 (인쇄)</h3>
       <p class="muted">근태관리 프로그램의 당직변경신청서와 같은 양식으로 인쇄됩니다. 결재란: 부팀장(1차 승인자) · 기사장(2차 승인자) · 아래 3번째 결재자(종이에 직접 서명).</p>
@@ -920,7 +939,7 @@ async function aSettings() {
       $('#bloodOn', v).onchange = async (e) => {
         const val = e.target.checked;
         if (!confirm(val ? '병동채혈을 근무표에 보이고 채혈 알림을 켤까요?' : '병동채혈을 근무표에서 숨기고 채혈 알림을 끌까요?')) { e.target.checked = !val; return; }
-        try { await rpc('set_setting', { p_key: 'blood_enabled', p_value: String(val) }); S.bloodOn = val; toast('저장했습니다'); } catch (err) { toast(errText(err)); e.target.checked = !val; }
+        try { await rpc('set_setting', { p_key: 'blood_enabled', p_value: String(val) }); S.bloodGlobal = val; S.bloodOn = val && S.me.blood_view !== false; toast('저장했습니다'); } catch (err) { toast(errText(err)); e.target.checked = !val; }
       };
       $('#formSave', v).onclick = async (e) => {
         busy(e.target, true);
