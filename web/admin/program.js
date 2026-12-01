@@ -423,7 +423,7 @@ let state = loadState();
 const main = document.getElementById('main');
 const nav = document.getElementById('nav');
 
-const PARTS=['기사장','부팀장','사무실','자동화검사실','혈액검사실','혈액은행','진단유전','미생물검사실','외래검사실'];
+const PARTS=['기사장','사무실','자동화검사실','혈액검사실','혈액은행','진단유전','미생물검사실','외래검사실'];
 function normalizeStaffItem(s={}){
   return {
     ...s,

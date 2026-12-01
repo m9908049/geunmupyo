@@ -25,7 +25,7 @@ const nameOf = (id) => (S.staff.find((s) => s.id === id) || {}).name || '?';
 const typeOf = (n) => S.types.find((t) => t.name === n) || { color: '#888780', sort: 99, hours: 0 };
 const isWeekend = (d) => [0, 6].includes(parse(d).getDay());
 const shiftHours = (s) => { const t = typeOf(s.shift_type); return Number((isWeekend(s.work_date) && t.weekend_hours != null ? t.weekend_hours : t.hours) || 0); };
-const ROLES = { staff: '직원', writer: '근무표작성자', approver1: '관리자(부팀장)', approver2: '관리자(기사장)' };
+const ROLES = { staff: '직원', leader: '부팀장', writer: '근무표작성자', approver1: '관리자(부팀장)', approver2: '관리자(기사장)' };
 const isAdmin = () => !!S.me && ['writer', 'approver1', 'approver2'].includes(S.me.role);
 const hasRole = (r) => S.staff.some((x) => x.active && x.role === r);
 // 이 요청을 내가 지금 승인할 수 있는가
@@ -185,7 +185,7 @@ async function afterLogin(user) {
     $('#view').innerHTML = '<div class="card">사용 권한이 없는 계정입니다. 관리자에게 문의하세요.</div>';
     return;
   }
-  $('#who').textContent = `${S.me.name}${isAdmin() ? ' · ' + ROLES[S.me.role] : ''}`;
+  $('#who').textContent = `${S.me.name}${isAdmin() || S.me.role === 'leader' ? ' · ' + ROLES[S.me.role] : ''}`;
   $('#who').onclick = () => { location.hash = '#home'; route(); };
   S.month = monthOf(today());
   subscribeRealtime();
@@ -966,7 +966,7 @@ async function aStaff() {
   await loadBase();
   return {
     html: `<div class="card"><h3>직원 목록 (${S.staff.filter((s) => s.active).length}명)</h3>
-    <p class="muted">직원 추가·이름·사용 여부·병동채혈 순서는 <b>근무표 작성 프로그램</b>의 직원명단·조편성에서 바꾸면 자동으로 연동됩니다. 여기서는 <b>권한</b>과 <b>PIN 초기화</b>만 합니다.</p>
+    <p class="muted">직원 추가·이름·사용 여부·병동채혈 순서는 <b>근무표 작성 프로그램</b>의 직원명단·조편성에서 바꾸면 자동으로 연동됩니다. 여기서는 <b>권한</b>과 <b>PIN 초기화</b>만 합니다.<br><b>부팀장</b>: 소속 파트의 근무·휴가를 보는 직원 (승인 권한 없음) · <b>관리자(부팀장)</b>: 근무변경 1차 승인자</p>
     <div style="overflow-x:auto"><table class="t">
       <tr><th>이름</th><th>사번</th><th>권한</th><th>상태</th><th></th></tr>
       ${S.staff.slice().sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name, 'ko')).map((s) => `<tr${s.active ? '' : ' style="opacity:.5"'}><td>${esc(s.name)}</td><td>${esc(s.emp_no)}</td>
