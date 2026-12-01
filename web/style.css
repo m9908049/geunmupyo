@@ -83,3 +83,6 @@ table.t th,table.t td{border-bottom:1px solid var(--line);padding:6px 4px;text-a
 .cal-dots i{font-style:normal}.cal-dots b{color:#BA7517}.cal-dots em{font-style:normal;color:#5F5E5A}
 .chg{color:#BA7517;font-size:12px;font-weight:600}
 @media(min-width:700px){.cal-cell{min-height:80px}.cal-me{font-size:12px;line-height:18px}}
+
+.cal-top{display:flex;align-items:center;gap:2px;flex-wrap:wrap}.pi{width:13px;height:13px;flex:none;vertical-align:middle}
+@media(min-width:700px){.pi{width:15px;height:15px}}

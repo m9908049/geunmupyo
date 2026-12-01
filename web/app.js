@@ -36,6 +36,9 @@ const canApprove = (r) => {
   return false;
 };
 const canDecideCancel = () => !!S.me && (S.me.role === 'approver1' || (S.me.role === 'writer' && !hasRole('approver1')));
+const partOf = (id) => String((S.staff.find((x) => x.id === id) || {}).part || '').trim();
+const ICON_WORK = '<svg class="pi" viewBox="0 0 16 16" aria-label="파트 근무"><rect x="1" y="1" width="14" height="14" rx="4" fill="#185FA5"/><rect x="4" y="6" width="8" height="6" rx="1" fill="#fff"/><rect x="6.3" y="4" width="3.4" height="2.4" rx=".8" fill="none" stroke="#fff" stroke-width="1.2"/></svg>';
+const ICON_LEAVE = '<svg class="pi" viewBox="0 0 16 16" aria-label="파트 휴가"><circle cx="8" cy="8" r="7" fill="#EF9F27"/><path d="M3.6 8.2a4.4 3.6 0 0 1 8.8 0z" fill="#fff"/><path d="M8 8.2v4.3" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const STATUS = {
@@ -431,6 +434,10 @@ async function vAll() {
   const first = parse(from).getDay();
   const days = daysOf(S.month);
   const cells = [];
+  // 같은 파트 동료의 근무·휴가를 날짜 옆 작은 그림으로 (기사장 등 파트 없는 관리자는 모든 휴가)
+  const myPart = String(S.me.part || '').trim();
+  const partIds = new Set(myPart ? S.staff.filter((x) => x.id !== S.me.id && String(x.part || '').trim() === myPart).map((x) => x.id) : []);
+  const allLeaveView = !myPart && isAdmin();
   for (let k = 0; k < first; k++) cells.push('<div class="cal-cell empty"></div>');
   for (const d of days) {
     const ss = shifts.filter((x) => x.work_date === d);
@@ -440,11 +447,13 @@ async function vAll() {
     const lv = leaves.filter((l) => l.leave_date === d);
     const myLeave = lv.some((l) => l.staff_id === S.me.id);
     const duty = ss.filter((x) => !typeOf(x.shift_type).is_blood).length;
+    const pWork = myPart && ss.some((x) => partIds.has(x.staff_id) && !typeOf(x.shift_type).is_blood);
+    const pLeave = allLeaveView ? lv.some((l) => l.staff_id !== S.me.id) : myPart && lv.some((l) => partIds.has(l.staff_id));
     cells.push(`<button class="cal-cell${d === S.selDate ? ' sel' : ''}${d === today() ? ' today' : ''}" data-day="${d}">
-      <span class="cal-num ${dayClass(d)}">${parse(d).getDate()}</span>
+      <span class="cal-top"><span class="cal-num ${dayClass(d)}">${parse(d).getDate()}</span>${pWork ? ICON_WORK : ''}${pLeave ? ICON_LEAVE : ''}</span>
       ${mine.map((x) => `<span class="cal-me" style="background:${typeOf(x.shift_type).color}">${esc(x.shift_type === '병동채혈' ? '채혈' : x.shift_type)}</span>`).join('')}
       ${myLeave ? '<span class="cal-me" style="background:#888780">휴가</span>' : ''}
-      <span class="cal-dots">${duty ? `<i>${duty}</i>` : ''}${changed ? '<b title="변경">변</b>' : ''}${lv.length ? `<em>휴${lv.length}</em>` : ''}</span></button>`);
+      <span class="cal-dots">${duty ? `<i>${duty}</i>` : ''}${changed ? '<b title="변경">변</b>' : ''}${isAdmin() && lv.length ? `<em>휴${lv.length}</em>` : ''}</span></button>`);
   }
   // 선택한 날짜 상세
   const d = S.selDate;
@@ -460,7 +469,7 @@ async function vAll() {
   const wait = queue.filter((x) => x.work_date === d && !busyIds.has(x.staff_id) && !leaveIds.has(x.staff_id));
   const bd = bloodDiff(d);
   const innSet = new Set(bd.inn);
-  const why = (id) => { const o = (ovr || []).find((x) => x.work_date === d && x.out_id === id); if (o) return '관리자 변경' + (o.note ? ': ' + o.note : ''); const l = lv.find((x) => x.staff_id === id); if (l) return l.kind; if (duty.some((x) => x.staff_id === id)) return '근무 ' + duty.filter((x) => x.staff_id === id).map((x) => x.shift_type).join('·'); return '근무변경'; };
+  const why = (id) => { const o = (ovr || []).find((x) => x.work_date === d && x.out_id === id); if (o) return '관리자 변경' + (o.note ? ': ' + o.note : ''); const l = lv.find((x) => x.staff_id === id); if (l) return l.kind; if (duty.some((x) => x.staff_id === id)) return '근무 ' + duty.filter((x) => x.staff_id === id).map((x) => x.shift_type).join('·'); return '변경'; };
   const pairs = [];
   for (let k = 0; k < Math.max(bd.out.length, bd.inn.length); k++) {
     const o = bd.out[k], n = bd.inn[k];
@@ -478,13 +487,13 @@ async function vAll() {
       ${pairs.length ? `<div class="chg" style="margin-top:6px">채혈 변동: ${pairs.join(' · ')}</div>` : ''}
       ${wait.length ? `<div class="muted" style="margin-top:4px">대기 순번: ${wait.map((x, k) => `${k + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''}
       ${isAdmin() && d >= today() ? '<div class="row" style="margin-top:8px"><button class="b sec sm" id="bloodSub">채혈자 변경 (관리자)</button></div>' : ''}</div>` : ''}
-    ${lv.length ? `<div class="item"><span class="chip leave">휴가</span> ${lv.map((l) => `${esc(nameOf(l.staff_id))}(${esc(l.kind)})`).join(', ')}</div>` : ''}
+    ${lv.length ? `<div class="item"><span class="chip leave">휴가${!isAdmin() && myPart ? ` · ${esc(myPart)} 파트` : ''}</span> ${lv.map((l) => `${esc(nameOf(l.staff_id))}(${esc(l.kind)})${isAdmin() && partOf(l.staff_id) ? `<span class="muted">·${esc(partOf(l.staff_id))}</span>` : ''}`).join(', ')}</div>` : ''}
   </div>`;
   return {
     html: `<div class="card">${monthBar('am')}
       <div class="cal-head">${[...DOW].map((w, k) => `<span class="${k === 0 ? 'sun' : k === 6 ? 'sat' : ''}">${w}</span>`).join('')}</div>
       <div class="cal">${cells.join('')}</div>
-      <p class="muted" style="margin:8px 0 0">색 칸 = 내 근무 · 숫자 = 그날 야간·주말 근무 인원 · <b class="chg">변</b> = 변경된 근무 있음 · 휴 = 휴가자</p></div>${detail}`,
+      <p class="muted" style="margin:8px 0 0">색 칸 = 내 근무 · 숫자 = 그날 야간·주말 근무 인원 · <b class="chg">변</b> = 변경된 근무 있음${myPart ? ` · ${ICON_WORK} = ${esc(myPart)} 파트 동료 근무 · ${ICON_LEAVE} = ${esc(myPart)} 파트 동료 휴가` : allLeaveView ? ` · ${ICON_LEAVE} = 휴가자 있음` : ''}${isAdmin() ? ' · 휴 = 휴가자 수' : ''}${!myPart && !isAdmin() ? '<br>소속파트가 등록되면 같은 파트 동료의 근무·휴가가 표시됩니다.' : ''}</p></div>${detail}`,
     mount: (v) => {
       bindMonthBar(v, 'am');
       $$('[data-day]', v).forEach((b) => b.onclick = () => { S.selDate = b.dataset.day; render(); });
@@ -542,7 +551,7 @@ async function vLeave() {
         ${l.sub_staff_id ? `<span class="muted"> · 채혈 대체 ${esc(nameOf(l.sub_staff_id))}</span>` : ''}${l.note ? `<div class="muted">${esc(l.note)}</div>` : ''}</div>
         ${l.leave_date >= today() ? `<button class="b sec sm" data-del="${l.id}">취소</button>` : ''}</div>`).join('') : '<p class="muted">등록된 휴가가 없습니다.</p>'}
     </div>
-    <div class="card">${monthBar('lm')}<h3>이 달 휴가자</h3>
+    <div class="card">${monthBar('lm')}<h3>이 달 휴가자${isAdmin() ? '' : String(S.me.part || '').trim() ? ` (${esc(String(S.me.part).trim())} 파트)` : ' (본인)'}</h3>
       ${all.length ? all.map((l) => `<div class="day"><div class="d ${dayClass(l.leave_date)}">${kd(l.leave_date)}</div><div>${esc(nameOf(l.staff_id))} · ${esc(l.kind)}</div></div>`).join('') : '<p class="muted">없음</p>'}
     </div>`,
     mount: (v) => {
