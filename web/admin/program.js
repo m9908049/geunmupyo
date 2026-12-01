@@ -847,7 +847,16 @@ function navigate(view){state.ui.view=view;saveState();render()}
 function render(){
   [...nav.querySelectorAll('.nav-item')].forEach(b=>b.classList.toggle('active',b.dataset.view===state.ui.view));
   const fn={dashboard:renderDashboard,staff:renderStaff,groups:renderGroups,rules:renderRules,holidays:renderHolidays,changes:renderChanges,schedule:renderSchedule,approval:renderApproval,attendance:renderAttendance,history:renderHistory,leaves:renderLeaves,sync:renderSync}[state.ui.view]||renderDashboard;
+  // 같은 화면을 다시 그릴 때는 스크롤 위치 유지 (입력하다 맨 위로 튀지 않게)
+  const same=render._view===state.ui.view;
+  const keep=same?{win:window.scrollY,main:main.scrollTop,boxes:[...main.querySelectorAll('.table-wrap')].map(x=>[x.scrollTop,x.scrollLeft])}:null;
   main.innerHTML=fn(); bindView();
+  render._view=state.ui.view;
+  if(keep){
+    main.scrollTop=keep.main;
+    [...main.querySelectorAll('.table-wrap')].forEach((x,k)=>{if(keep.boxes[k]){x.scrollTop=keep.boxes[k][0];x.scrollLeft=keep.boxes[k][1]}});
+    window.scrollTo(0,keep.win);
+  }
 }
 
 function renderDashboard(){
@@ -2139,7 +2148,7 @@ function bindView(){bindPersonComboEvents();if(bindView.bound)return;bindView.bo
     if(t.matches('[data-approver]')){state.settings.approvers[t.dataset.approver]=t.value;saveState();return}
     if(t.matches('[data-ui]')){state.ui[t.dataset.ui]=t.value;saveState();render();return}
     if(t.matches('[data-rule]')){const key=t.dataset.rule;state.rules=state.rules||structuredClone(DEFAULT_RULES);if(t.type==='checkbox')state.rules[key]=t.checked;else if(t.type==='number')state.rules[key]=Math.max(Number(t.min)||0,Math.min(Number(t.max)||999,Number(t.value)||0));else state.rules[key]=String(t.value??'');const schedulingKeys=new Set(['nightNextDayOff','weekendConflictCheck','excludeMicroSaturday','excludeMicroSunday','excludeEmergencySaturday','excludeEmergencySunday','enableNightGroup','enableExceptionGroup','enableEmergencyPartGroup','enablePhlebotomyRoomGroup','enableTransportGroup','enableMicroGroup','enableHolidayPartGroup','wardPhlebotomyMax','wardPhlebotomyMonThu','wardPhlebotomyTueWedFri']);if(schedulingKeys.has(key))clearGenerated('편성 로직 변경');audit('설정 변경',`${key} 변경`);saveState('설정을 저장했습니다.');render();return}
-    if(t.matches('[data-staff-field]')){const row=t.closest('[data-staff-row]'),i=Number(row.dataset.staffRow),f=t.dataset.staffField;if(f==='name')renameStaff(i,t.value,t);else if(f==='part'){state.staff[i].part=t.value.trim()}else{state.staff[i][f]=f==='active'?t.value==='true':t.value;clearGenerated('직원 정보 변경')}saveState();render();return}
+    if(t.matches('[data-staff-field]')){const row=t.closest('[data-staff-row]'),i=Number(row.dataset.staffRow),f=t.dataset.staffField;if(f==='name')renameStaff(i,t.value,t);else if(f==='part'){state.staff[i].part=t.value.trim();saveState();return}else{state.staff[i][f]=f==='active'?t.value==='true':t.value;clearGenerated('직원 정보 변경')}saveState();render();return}
     if(t.matches('[data-holiday-index]')){const i=Number(t.dataset.holidayIndex);state.holidays[i]=t.value;state.holidays=[...new Set(state.holidays.filter(Boolean))].sort();clearGenerated('휴일 변경');saveState();render();return}
     if(t.matches('[data-change-field]')){const row=t.closest('[data-change-row]'),f=t.dataset.changeField;updateChange(Number(row.dataset.changeRow),f,t.type==='checkbox'?t.checked:t.value);return}
     if(t.matches('[data-import]')){const file=t.files?.[0];if(file)importWorkbook(file,t.dataset.import);t.value='';return}
