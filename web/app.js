@@ -1146,8 +1146,8 @@ function printSwaps(sel, all) {
     { role: '기사장', name: a2id ? nameOf(a2id) : cf.a2Name, sign: a2id && latest('approve2_by') ? apprSign(a2id) : '' },
     ...(cf.chiefOn ? [{ role: cf.chiefRole, name: cf.chiefName, sign: '' }] : []),
   ];
-  // 1차 승인 서명은 실제로 승인한 건이 있을 때만
-  if (!latest('approve1_by')) sl[0].sign = '';
+  // 결재란(부팀장·기사장)은 자필 서명 — 서명 이미지 넣지 않음
+  sl.forEach((x) => { x.sign = ''; });
   const pending = sel.filter((r) => r.status !== 'approved');
   const note = pending.length ? `※ 승인 전 건 포함: ${pending.map((r) => `${kd(r.give_date)} ${nameOf(r.requester_id)}(${STATUS[r.status] || r.status})`).join(', ')}` : '';
   const pages = [];
