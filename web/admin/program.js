@@ -2225,15 +2225,18 @@ function applyLeavesToDuties(duties,activeDutyMap,dates){
   return cells;
 }
 // 휴가로 빠진 채혈 인원 → 순번상 다음 대기자(안 되면 그다음) 매칭
+// 근무표 생성 뒤 들어온 직원(근무 칸 없음)은 평일 정상근무(D)로 봄 — 앱 채혈 명단(appWardList)과 같은 기준
+function wardLeaveOff(n,key){return activeLeaves().some(l=>l.name===n&&!LEAVE_KEEP_DUTY.has(l.type||'연차')&&key>=l.start&&key<=leaveEnd(l))}
 function wardSubstitutions(sc=state.schedule){
-  const out={};if(!sc||!sc.wardPhlebotomy||!sc.duties)return out;
-  const order=effectiveGroup('병동채혈조'),rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})};
+  const out={};if(!sc||!sc.duties||!sc.dates)return out;
+  const order=effectiveGroup('병동채혈조'),rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},du=sc.duties;
   (sc.dates||[]).forEach(x=>{
     const need=wardNeed(x,rules);if(!need)return;
-    const removed=new Set(order.filter(n=>sc.leaveCells?.[n+'|'+x.key]?.removed));
+    const removed=new Set(order.filter(n=>du[n]?sc.leaveCells?.[n+'|'+x.key]?.removed:(!x.isHoliday&&wardLeaveOff(n,x.key))));
     if(!removed.size)return;
-    const now=(sc.wardPhlebotomy[x.key]||[]).slice(0,need);
-    const orig=order.filter(n=>(sc.duties[n]?.[x.key]==='D'||removed.has(n))&&eligible(n,x.key)).slice(0,need);
+    const base=n=>du[n]?du[n][x.key]==='D':!x.isHoliday;
+    const now=order.filter(n=>eligible(n,x.key)&&!removed.has(n)&&base(n)).slice(0,need);
+    const orig=order.filter(n=>eligible(n,x.key)&&(base(n)||removed.has(n))).slice(0,need);
     const outs=orig.filter(n=>!now.includes(n)),ins=now.filter(n=>!orig.includes(n));
     if(outs.length)out[x.key]=outs.map((o,i)=>({orig:o,sub:ins[i]||''}));
   });
@@ -2369,7 +2372,7 @@ function appWardList(sc=state.schedule){
   const out={};if(!sc||!sc.dates)return out;
   const rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},max=Math.max(1,Number(rules.wardPhlebotomyMax)||15);
   const order=effectiveGroup('병동채혈조'),duties=sc.duties||{},lv=activeLeaves();
-  const onLeave=(n,k)=>lv.some(l=>l.name===n&&k>=l.start&&k<=leaveEnd(l));
+  const onLeave=(n,k)=>lv.some(l=>l.name===n&&!LEAVE_KEEP_DUTY.has(l.type||'연차')&&k>=l.start&&k<=leaveEnd(l));
   sc.dates.forEach(x=>{
     out[x.key]=order.filter(n=>{
       if(!eligible(n,x.key))return false;
