@@ -1457,6 +1457,7 @@ function replacementRows(){
   });
   const dateSet=new Set(state.schedule.dates.map(x=>x.key));
   state.changes.filter(c=>c.applied&&dateSet.has(c.date)).forEach(c=>rows.push({kind:c.preChange?'사전변경':'수동 변경',date:c.date,duty:c.duty||'',original:c.exclude||'',replacement:c.include||'',reason:c.reason||'사용자 변경'}));
+  const wch=wardChangeSubs(state.schedule);Object.keys(wch).filter(k=>dateSet.has(k)).forEach(k=>wch[k].forEach(x=>rows.push({kind:'근무변경 채혈 대체',date:k,duty:'채혈',original:x.orig,replacement:x.sub||'미배정',reason:'근무변경(야간·오프) · 병동채혈 다음 대기자'})));
   const wsub=wardSubstitutions(state.schedule);Object.keys(wsub).filter(k=>dateSet.has(k)).forEach(k=>wsub[k].forEach(s=>{const lc=state.schedule.leaveCells?.[s.orig+'|'+k];rows.push({kind:'휴가 대체',date:k,duty:'채혈',original:s.orig,replacement:s.sub||'미배정',reason:`${lc?.type||'휴가'} · 병동채혈 다음 대기자`})}));
   return rows.sort((a,b)=>a.date.localeCompare(b.date)||a.kind.localeCompare(b.kind)||a.duty.localeCompare(b.duty));
 }
@@ -2243,6 +2244,19 @@ function wardSubstitutions(sc=state.schedule){
   return out;
 }
 // 모든 근무버전에서 휴가 대체 계산 (지금 열린 버전이 우선) — 다른 분기 날짜 휴가도 보이게
+// 근무변경(야간 배정·다음날 오프 등)으로 바뀐 병동채혈 인원 — 변경 전 근무 기준 명단과 비교
+function wardChangeSubs(sc=state.schedule){
+  const out={};if(!sc||!sc.duties||!sc.dates)return out;
+  const d0=sc.baseDuties||sc.duties,du=sc.duties,order=effectiveGroup('병동채혈조'),rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})};
+  sc.dates.forEach(x=>{
+    const need=wardNeed(x,rules);if(!need)return;
+    const pick=(m)=>order.filter(n=>eligible(n,x.key)&&!wardLeaveOff(n,x.key)&&(m[n]?m[n][x.key]==='D':!x.isHoliday)).slice(0,need);
+    const before=pick(d0),now=pick(du);
+    const outs=before.filter(n=>!now.includes(n)),ins=now.filter(n=>!before.includes(n));
+    if(outs.length)out[x.key]=outs.map((o,i)=>({orig:o,sub:ins[i]||''}));
+  });
+  return out;
+}
 function allWardSubstitutions(){
   const out={},act=state.schedule;
   (state.scheduleVersions||[]).map(v=>v.schedule).filter(sc=>sc&&sc!==act).forEach(sc=>Object.assign(out,wardSubstitutions(sc)));
