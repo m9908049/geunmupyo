@@ -1,9 +1,36 @@
 /* 근무표 앱 (직원 + 관리자) */
 'use strict';
-const C = window.APP_CONFIG || {};
-const FN = (C.url || '') + '/functions/v1';
+let C = window.APP_CONFIG || {};
+let FN = (C.url || '') + '/functions/v1';
 const EMAIL = (emp) => `${String(emp).trim().toLowerCase()}@geunmupyo.app`;
-const sb = C.url ? window.supabase.createClient(C.url, C.key, { auth: { persistSession: true, storageKey: 'geunmu-auth' } }) : null;
+let sb = null;
+// 비상 서버(2차): 원래 서버가 응답하지 않으면 매일 밤 복사해 둔 2차 서버로 접속 — 보기만 가능
+let EMERGENCY = false;
+const EMERGENCY_MSG = '비상 서버에서는 볼 수만 있습니다. 원래 서버가 돌아오면 다시 해 주세요.';
+const READ_RPC = new Set(['get_settings', 'approver2_alert_on', 'staff_emp_nos', 'my_notifications', 'get_approval_signs', 'get_ics_token', 'push_status']);
+async function alive(c) {
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 7000);
+    const r = await fetch(c.url + '/auth/v1/health', { headers: { apikey: c.key }, signal: ctl.signal, cache: 'no-store' });
+    clearTimeout(t); return r.ok;
+  } catch { return false; }
+}
+async function pickServer() {
+  const B = C.backup;
+  if (C.url && B && B.url && !(await alive(C)) && navigator.onLine !== false && (await alive(B))) {
+    C = { url: B.url, key: B.key }; EMERGENCY = true;
+  }
+  FN = (C.url || '') + '/functions/v1';
+  sb = C.url ? window.supabase.createClient(C.url, C.key, { auth: { persistSession: true, storageKey: EMERGENCY ? 'geunmu-auth-backup' : 'geunmu-auth' } }) : null;
+  if (EMERGENCY && sb) {
+    const from = sb.from.bind(sb);
+    sb.from = (t) => { const b = from(t); ['insert', 'update', 'upsert', 'delete'].forEach((m) => { b[m] = () => { throw new Error(EMERGENCY_MSG); }; }); return b; };
+    const bar = document.createElement('div');
+    bar.style.cssText = 'background:#A32D2D;color:#fff;padding:8px 12px;font-size:13px;line-height:1.4;text-align:center';
+    bar.innerHTML = '<b>비상 서버로 접속 중</b> — 원래 서버에 문제가 있어 어젯밤 기준 근무표를 보여 줍니다. 신청·승인·휴가 등록은 잠시 쉬어 주세요.';
+    document.body.prepend(bar);
+  }
+}
 
 const S = { me: null, staff: [], types: [], tab: 'home', month: null, adminTab: 'pending', myOnly: false, counts: {} };
 
@@ -61,6 +88,7 @@ function errText(e) {
   return m.replace(/^.*?ERROR:\s*/, '');
 }
 async function rpc(name, args) {
+  if (EMERGENCY && !READ_RPC.has(name)) throw new Error(EMERGENCY_MSG);
   const { data, error } = await sb.rpc(name, args);
   if (error) throw new Error(error.message);
   return data;
@@ -71,9 +99,11 @@ async function q(promise) {
   return data;
 }
 function ping() { // 대기 알림 즉시 발송
+  if (EMERGENCY) return;
   fetch(FN + '/dispatch', { method: 'POST', headers: { Authorization: 'Bearer ' + C.key, apikey: C.key } }).catch(() => {});
 }
 async function fnCall(name, body) {
+  if (EMERGENCY) throw new Error(EMERGENCY_MSG);
   const { data: { session } } = await sb.auth.getSession();
   const r = await fetch(`${FN}/${name}`, {
     method: 'POST',
@@ -170,6 +200,7 @@ async function refreshCounts() {
 
 /* ───── 시작 ───── */
 async function boot() {
+  await pickServer();
   if (!sb) { $('#view').innerHTML = '<div class="card">서버 설정 전입니다. 관리자에게 문의하세요.</div>'; return; }
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});

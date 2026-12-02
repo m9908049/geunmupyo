@@ -18,6 +18,8 @@ env:
   SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
   SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
   PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+  STANDBY_ID: ${{ secrets.SUPABASE_STANDBY_PROJECT_ID }}
+  STANDBY_PW: ${{ secrets.SUPABASE_STANDBY_DB_PASSWORD }}
 
 jobs:
   deploy:
@@ -69,6 +71,19 @@ jobs:
           printf "window.APP_CONFIG = { url: '%s', key: '%s' };\n" "$URL" "$KEY" > web/config.js
           sleep 5
           curl -sS --fail-with-body -X POST "$URL/functions/v1/setup" -H "Content-Type: application/json" -d '{}'
+
+      - name: 2차(비상) 서버 반영
+        if: env.STANDBY_ID != '' && env.STANDBY_PW != ''
+        run: |
+          supabase link --project-ref "$STANDBY_ID"
+          supabase db push --remote --password "$STANDBY_PW" --include-all --yes
+          supabase functions deploy --use-api --yes
+          J=$(supabase projects api-keys -o json)
+          KEY=$(echo "$J" | jq -r '[.. | objects | select(.name? == "anon") | .api_key][0] // empty')
+          [ -n "$KEY" ] || KEY=$(echo "$J" | jq -r '[.. | objects | select(.type? == "publishable") | .api_key][0] // empty')
+          [ -n "$KEY" ] || { echo "::warning::2차 서버 공개 키를 찾지 못해 비상 접속은 빠집니다"; exit 0; }
+          sed -i "s#};\s*\$#, backup: { url: 'https://$STANDBY_ID.supabase.co', key: '$KEY' } };#" web/config.js
+          cat web/config.js | sed -E "s/key: '[^']{12}[^']*'/key: '…'/g"
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

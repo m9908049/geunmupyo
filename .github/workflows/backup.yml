@@ -1,0 +1,59 @@
+name: 매일 백업 + 2차 서버 복사
+
+on:
+  schedule:
+    - cron: '0 18 * * *'   # 매일 새벽 3시 (한국시간)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+env:
+  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+  PRIMARY_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+  PRIMARY_PW: ${{ secrets.SUPABASE_DB_PASSWORD }}
+  STANDBY_ID: ${{ secrets.SUPABASE_STANDBY_PROJECT_ID }}
+  STANDBY_PW: ${{ secrets.SUPABASE_STANDBY_DB_PASSWORD }}
+  PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: psql 준비
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client >/dev/null && psql --version
+
+      - name: 원래 서버 데이터 내보내기
+        run: |
+          DB=$(scripts/dburl.sh "$PRIMARY_ID" "$PRIMARY_PW")
+          echo "::add-mask::$DB"
+          scripts/export.sh "$DB" "$RUNNER_TEMP/dump"
+
+      - name: 암호화한 백업 파일 보관 (30일)
+        if: env.PASSPHRASE != ''
+        run: |
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/backup.tgz" dump
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASSPHRASE" --symmetric --cipher-algo AES256 -o "$RUNNER_TEMP/geunmupyo-backup.tgz.gpg" "$RUNNER_TEMP/backup.tgz"
+          rm -f "$RUNNER_TEMP/backup.tgz"
+      - uses: actions/upload-artifact@v4
+        if: env.PASSPHRASE != ''
+        with:
+          name: geunmupyo-backup-${{ github.run_number }}
+          path: ${{ runner.temp }}/geunmupyo-backup.tgz.gpg
+          retention-days: 30
+
+      - name: 2차 서버에 복사
+        if: env.STANDBY_ID != '' && env.STANDBY_PW != ''
+        run: |
+          DB=$(scripts/dburl.sh "$STANDBY_ID" "$STANDBY_PW")
+          echo "::add-mask::$DB"
+          scripts/restore.sh "$DB" "$RUNNER_TEMP/dump"
+
+      - name: 정리
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/dump"
