@@ -30,7 +30,8 @@ Deno.serve(async (req) => {
       try {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify({ title: row.title, body: row.body, url: row.url, tag: `n${row.id}` }),
+          // 잠금화면에 이름·날짜가 보이지 않게: 제목(종류)만, 내용은 앱 [내 근무 › 최근 알림]에서
+          JSON.stringify({ title: row.title, body: "앱을 열어 확인하세요 (내 근무 › 최근 알림)", url: row.url, tag: `n${row.id}` }),
           { TTL: 60 * 60 * 24, urgency: "high" },
         );
         results.push("ok");

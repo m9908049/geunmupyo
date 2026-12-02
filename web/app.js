@@ -127,10 +127,12 @@ function mountSig(root, id) {
 /* ───── 데이터 ───── */
 async function loadBase() {
   const [staff, types] = await Promise.all([
-    q(sb.from('staff').select('*').order('name')),
+    q(sb.from('staff').select('id,name,role,blood_order,active,created_at,must_change_pin,part,blood_view').order('name')),
     q(sb.from('shift_types').select('*').order('sort')),
   ]);
   S.staff = staff; S.types = types;
+  // 사번: 관리자는 전체, 직원은 본인 것만 받아옴
+  try { const e = (await rpc('staff_emp_nos')) || []; const m = new Map(e.map((x) => [x.id, x.emp_no])); S.staff.forEach((s) => { s.emp_no = m.get(s.id) || ''; }); } catch { /* 없음 */ }
   if (S.me) S.me = S.staff.find((x) => x.id === S.me.id) || S.me;
   try { S.a2On = await rpc('approver2_alert_on'); } catch { S.a2On = true; }
   try { const g = await rpc('get_settings'); S.bloodGlobal = g.blood_enabled !== false; S.form = g; } catch { S.bloodGlobal = true; S.form = {}; }
@@ -342,10 +344,11 @@ async function syncPushSilently() {
 /* ───── 화면: 내 근무 ───── */
 async function vHome() {
   const from = '2000-01-01', to = '2100-12-31';
-  const [shifts, leaves, ps] = await Promise.all([getShifts(from, to, S.me.id), getLeaves(from, to, S.me.id), pushState()]);
+  const [shifts, leaves, ps, noti] = await Promise.all([getShifts(from, to, S.me.id), getLeaves(from, to, S.me.id), pushState(), rpc('my_notifications', { p_limit: 20 }).catch(() => [])]);
+  const ago = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const items = [
     ...shifts.map((s) => ({ d: s.work_date, h: `<span class="chip" style="background:${myColor(s.shift_type)}">${esc(s.shift_type)}</span>${s.original_staff_id ? '<span class="muted">변경 반영</span>' : ''}` })),
-    ...leaves.map((l) => ({ d: l.leave_date, h: `<span class="chip leave">휴가 · ${esc(l.kind)}</span>` })),
+    ...leaves.map((l) => ({ d: l.leave_date, h: `<span class="chip leave">휴가 · ${esc(leaveLabel(l.kind))}</span>` })),
   ].sort((a, b) => a.d.localeCompare(b.d));
 
   let notice = '';
@@ -365,6 +368,10 @@ async function vHome() {
       ${items.length ? items.map((i, k) => `${k === 0 || monthOf(items[k - 1].d) !== monthOf(i.d) ? `<div class="muted" style="margin-top:10px;font-weight:600">${Number(monthOf(i.d).slice(0, 4))}년 ${Number(i.d.slice(5, 7))}월</div>` : ''}
         <div class="day${i.d === today() ? ' today' : ''}" style="${i.d < today() ? 'opacity:.45' : ''}"><div class="d">${kd(i.d)}</div><div>${i.h}</div></div>`).join('') : '<p class="muted">입력된 근무가 없습니다.</p>'}
     </div>
+    <div class="card"><h3>최근 알림</h3>
+      <p class="muted" style="margin-top:-4px">잠금 화면에는 알림 종류만 보이고, 자세한 내용은 여기에서 확인합니다. (최근 60일)</p>
+      ${(noti || []).length ? `<div id="notiList">${noti.map((n, k) => `<div class="day"${k >= 5 ? ' data-more style="display:none"' : ''}><div class="d" style="font-size:12px">${ago(n.created_at)}</div><div><b>${esc(n.title)}</b><div class="muted">${esc(n.body)}</div></div></div>`).join('')}</div>${noti.length > 5 ? '<button class="b sec sm" id="notiMore" style="margin-top:6px">더 보기</button>' : ''}` : '<p class="muted">받은 알림이 없습니다.</p>'}
+    </div>
     <div class="card"><h3>폰 캘린더에 추가</h3>
       <p class="muted">승인된 근무·휴가가 휴대폰 캘린더에 자동으로 표시됩니다.</p>
       <div class="row"><button class="b sec" id="calMe">내 근무 캘린더</button><button class="b sec" id="calAll">전체 근무표 캘린더</button></div>
@@ -375,6 +382,7 @@ async function vHome() {
     mount: (v) => {
       const on = $('#pushOn', v); if (on) on.onclick = () => enablePush().catch((e) => toast(errText(e)));
       const t = $('#pushTest', v); if (t) t.onclick = async () => { try { await rpc('test_push'); ping(); toast('잠시 후 알림이 옵니다'); } catch (e) { toast(errText(e)); } };
+      const nm = $('#notiMore', v); if (nm) nm.onclick = () => { $$('[data-more]', v).forEach((x) => { x.style.display = ''; }); nm.remove(); };
       $('#calMe', v).onclick = () => calendarSheet(true);
       $('#calAll', v).onclick = () => calendarSheet(false);
       $('#logout', v).onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
@@ -507,7 +515,7 @@ async function vAll() {
       ${pairs.length ? `<div class="chg" style="margin-top:6px">채혈 변동: ${pairs.join(' · ')}</div>` : ''}
       ${wait.length ? `<div class="muted" style="margin-top:4px">대기 순번: ${wait.map((x, k) => `${k + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''}
       ${isAdmin() && d >= today() ? '<div class="row" style="margin-top:8px"><button class="b sec sm" id="bloodSub">채혈자 변경 (관리자)</button></div>' : ''}</div>` : ''}
-    ${lv.length ? `<div class="item"><span class="chip leave">휴가${!allLeaveView && myPart ? ` · ${esc(myPart)} 파트` : ''}</span> ${lv.map((l) => `${esc(nameOf(l.staff_id))}(${esc(l.kind)})${allLeaveView && partOf(l.staff_id) ? `<span class="muted">·${esc(partOf(l.staff_id))}</span>` : ''}`).join(', ')}</div>` : ''}
+    ${lv.length ? `<div class="item"><span class="chip leave">휴가${!allLeaveView && myPart ? ` · ${esc(myPart)} 파트` : ''}</span> ${lv.map((l) => `${esc(nameOf(l.staff_id))}(${esc(leaveLabel(l.kind))})${allLeaveView && partOf(l.staff_id) ? `<span class="muted">·${esc(partOf(l.staff_id))}</span>` : ''}`).join(', ')}</div>` : ''}
   </div>`;
   return {
     html: `<div class="card">${monthBar('am')}
@@ -552,7 +560,9 @@ function bloodSubSheet(d, blood, wait, lv, duty) {
 }
 
 /* ───── 화면: 휴가 ───── */
-const LEAVE_KINDS = ['연차', '오전반차', '오후반차', '공가', '병가', '경조', '기타']; // 프로그램과 같은 이름 (오후반차는 채혈 대체 없음)
+const LEAVE_KINDS = ['연차', '오전반차', '오후반차']; // 프로그램과 같은 이름 (오후반차는 채혈 대체 없음)
+const LEAVE_LABEL = { 오전반차: '반차(오전)', 오후반차: '반차(오후)', '반차(오전)': '반차(오전)', '반차(오후)': '반차(오후)' };
+const leaveLabel = (k) => LEAVE_LABEL[k] || k;
 async function vLeave() {
   const [from, to] = monthRange(S.month);
   const [mine, all] = await Promise.all([
@@ -565,17 +575,17 @@ async function vLeave() {
         <div class="grow"><label>종료일</label><input type="date" id="ld2" required min="${today()}" value="${today()}"></div></div>
       <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="lskip" checked style="width:auto;margin:0"> 주말·공휴일 제외</label>
       <p class="muted" id="lcount" style="margin:4px 0 0"></p>
-      <label>종류</label><select id="lk">${LEAVE_KINDS.map((k) => `<option>${k}</option>`).join('')}</select>
+      <label>종류</label><select id="lk">${LEAVE_KINDS.map((k) => `<option value="${k}">${leaveLabel(k)}</option>`).join('')}</select>
       <label>메모 (선택)</label><input id="ln" maxlength="100">
       <p class="muted">${S.bloodOn ? '병동채혈 날에 휴가를 넣으면 다음 순번 대기자에게 자동으로 대체 알림이 갑니다 (오후반차는 오전 채혈을 하므로 대체 없음). ' : ''}야간·주말 근무일은 근무변경을 먼저 신청하세요.</p>
       <button class="b full" style="margin-top:8px">휴가 등록</button></form></div>
     <div class="card"><h3>내 휴가</h3>
-      ${mine.length ? mine.map((l) => `<div class="item row"><div class="grow"><b>${kd(l.leave_date)}</b> ${esc(l.kind)}
+      ${mine.length ? mine.map((l) => `<div class="item row"><div class="grow"><b>${kd(l.leave_date)}</b> ${esc(leaveLabel(l.kind))}
         ${l.sub_staff_id ? `<span class="muted"> · 채혈 대체 ${esc(nameOf(l.sub_staff_id))}</span>` : ''}${l.note ? `<div class="muted">${esc(l.note)}</div>` : ''}</div>
         ${l.leave_date >= today() ? `<button class="b sec sm" data-del="${l.id}">취소</button>` : ''}</div>`).join('') : '<p class="muted">등록된 휴가가 없습니다.</p>'}
     </div>
     <div class="card">${monthBar('lm')}<h3>이 달 휴가자${isChief() ? '' : String(S.me.part || '').trim() && String(S.me.part).trim() !== '기사장' ? ` (${esc(String(S.me.part).trim())} 파트)` : ' (본인)'}</h3>
-      ${all.length ? all.map((l) => `<div class="day"><div class="d ${dayClass(l.leave_date)}">${kd(l.leave_date)}</div><div>${esc(nameOf(l.staff_id))} · ${esc(l.kind)}</div></div>`).join('') : '<p class="muted">없음</p>'}
+      ${all.length ? all.map((l) => `<div class="day"><div class="d ${dayClass(l.leave_date)}">${kd(l.leave_date)}</div><div>${esc(nameOf(l.staff_id))} · ${esc(leaveLabel(l.kind))}</div></div>`).join('') : '<p class="muted">없음</p>'}
     </div>`,
     mount: (v) => {
       bindMonthBar(v, 'lm');

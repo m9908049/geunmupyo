@@ -2183,7 +2183,8 @@ function bindView(){bindPersonComboEvents();if(bindView.bound)return;bindView.bo
  *  - 기존 기능은 변경하지 않고, 휴가는 근무 변경 적용 뒤에 평일 'D'를 비우는 방식으로 반영
  *  - 'D'가 비면 병동채혈 명단에서 빠지므로, 순번상 다음 대기자가 자동으로 채혈 인원에 들어옴
  * ===================================================================== */
-const LEAVE_TYPES=['연차','오전반차','오후반차','공가','병가','경조','기타'];
+const LEAVE_TYPES=['연차','오전반차','오후반차']; // 휴가 종류는 연차·반차(오전)·반차(오후)만
+const LEAVE_TYPE_LABEL={오전반차:'반차(오전)',오후반차:'반차(오후)'};
 const LEAVE_KEEP_DUTY=new Set(['오후반차','반차(오후)']); // 오전 근무(채혈) 가능 → D 유지
 const SYNC_KEY='kumc-duty-sync-v1';
 function leaveShort(t){return ({'연차':'연','오전반차':'오전','오후반차':'오후','공가':'공','병가':'병','경조':'경','기타':'휴'})[t]||'휴'}
@@ -2306,7 +2307,7 @@ function renderLeaves(){
     const imp=[],conf=[];
     if(l.name&&l.start){const end=leaveEnd(l);let g=0;for(let d=l.start;d<=end&&g<93;d=addDays(d,1),g++){(subs[d]||[]).filter(s=>s.orig===l.name).forEach(s=>imp.push(`${d.slice(5)} 채혈 → <strong>${esc(s.sub||'대체 없음(인원 조정)')}</strong>`));const c=sc?.leaveCells?.[l.name+'|'+d];if(c?.conflict)conf.push(`${d.slice(5)} ${esc(c.conflict)}`)}}
     const info=(imp.length?imp.join('<br>'):'<span class="hint">채혈 영향 없음</span>')+(conf.length?`<div class="leave-conflict">⚠ 근무변경 필요: ${conf.join(', ')}</div>`:'');
-    return `<tr data-leave-row="${i}"><td>${i+1}</td><td><select data-lv-field="name"><option value="">선택</option>${names.map(n=>`<option ${n===l.name?'selected':''}>${esc(n)}</option>`).join('')}</select></td><td><input type="date" data-lv-field="start" value="${esc(l.start||'')}"></td><td><input type="date" data-lv-field="end" value="${esc(l.end||'')}"></td><td><select data-lv-field="type">${LEAVE_TYPES.map(t=>`<option ${t===l.type?'selected':''}>${t}</option>`).join('')}</select></td><td><input data-lv-field="reason" value="${esc(l.reason||'')}"></td><td>${l.srvId?'<span class="pill green">앱</span>':'<span class="pill">PC</span>'}</td><td class="left" style="white-space:normal;min-width:220px">${info}</td><td><button class="btn small danger" data-lv="leave-delete">삭제</button></td></tr>`;
+    return `<tr data-leave-row="${i}"><td>${i+1}</td><td><select data-lv-field="name"><option value="">선택</option>${names.map(n=>`<option ${n===l.name?'selected':''}>${esc(n)}</option>`).join('')}</select></td><td><input type="date" data-lv-field="start" value="${esc(l.start||'')}"></td><td><input type="date" data-lv-field="end" value="${esc(l.end||'')}"></td><td><select data-lv-field="type">${(LEAVE_TYPES.includes(l.type||'연차')?LEAVE_TYPES:[...LEAVE_TYPES,l.type]).map(t=>`<option value="${t}" ${t===l.type?'selected':''}>${LEAVE_TYPE_LABEL[t]||t}</option>`).join('')}</select></td><td><input data-lv-field="reason" value="${esc(l.reason||'')}"></td><td>${l.srvId?'<span class="pill green">앱</span>':'<span class="pill">PC</span>'}</td><td class="left" style="white-space:normal;min-width:220px">${info}</td><td><button class="btn small danger" data-lv="leave-delete">삭제</button></td></tr>`;
   }).join('');
   const months=[...new Set([...monthKeys(),...Object.keys(allWardDiffs()).map(k=>k.slice(0,7))])].sort();let m=state.ui.leaveMonth||months[0];if(!months.includes(m))m=months[0];
   const diffs=allWardDiffs();

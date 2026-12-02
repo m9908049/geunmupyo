@@ -28,7 +28,7 @@
   async function me() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return null;
-    const { data } = await sb.from('staff').select('*').eq('id', session.user.id).maybeSingle();
+    const { data } = await sb.from('staff').select('id,name,role,active,must_change_pin,part').eq('id', session.user.id).maybeSingle();
     return data;
   }
 
@@ -100,7 +100,9 @@
 
   // 4) 게시·가져오기 (프로그램의 [12 앱·서버 연동]에서 사용)
   async function ensureAccounts(list) {
-    const { data: have } = await sb.from('staff').select('emp_no,name');
+    const [{ data: nm }, { data: en }] = await Promise.all([sb.from('staff').select('id,name'), sb.rpc('staff_emp_nos')]);
+    const enm = new Map((en || []).map((x) => [x.id, x.emp_no]));
+    const have = (nm || []).map((s) => ({ name: s.name, emp_no: enm.get(s.id) || '' }));
     const emps = new Set((have || []).map((s) => String(s.emp_no || '').toUpperCase()));
     const names = new Set((have || []).map((s) => s.name));
     const add = (list || [])
@@ -160,6 +162,6 @@
   cloud(serverAt ? '서버와 연결됨' : '서버에 아직 데이터 없음');
   closeOverlay();
   const sc = document.createElement('script');
-  sc.src = 'program.js?v=21';
+  sc.src = 'program.js?v=22';
   document.body.appendChild(sc);
 })();
