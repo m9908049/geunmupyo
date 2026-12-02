@@ -160,6 +160,6 @@
   cloud(serverAt ? '서버와 연결됨' : '서버에 아직 데이터 없음');
   closeOverlay();
   const sc = document.createElement('script');
-  sc.src = 'program.js?v=17';
+  sc.src = 'program.js?v=18';
   document.body.appendChild(sc);
 })();

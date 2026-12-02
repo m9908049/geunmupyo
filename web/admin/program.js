@@ -2232,7 +2232,7 @@ function wardSubstitutions(sc=state.schedule){
   const order=effectiveGroup('병동채혈조'),rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},du=sc.duties;
   (sc.dates||[]).forEach(x=>{
     const need=wardNeed(x,rules);if(!need)return;
-    const removed=new Set(order.filter(n=>du[n]?sc.leaveCells?.[n+'|'+x.key]?.removed:(!x.isHoliday&&wardLeaveOff(n,x.key))));
+    const removed=new Set(order.filter(n=>du[n]?(sc.leaveCells?.[n+'|'+x.key]?.removed||(!x.isHoliday&&du[n][x.key]==='D'&&wardLeaveOff(n,x.key))):(!x.isHoliday&&wardLeaveOff(n,x.key))));
     if(!removed.size)return;
     const base=n=>du[n]?du[n][x.key]==='D':!x.isHoliday;
     const now=order.filter(n=>eligible(n,x.key)&&!removed.has(n)&&base(n)).slice(0,need);
@@ -2240,6 +2240,13 @@ function wardSubstitutions(sc=state.schedule){
     const outs=orig.filter(n=>!now.includes(n)),ins=now.filter(n=>!orig.includes(n));
     if(outs.length)out[x.key]=outs.map((o,i)=>({orig:o,sub:ins[i]||''}));
   });
+  return out;
+}
+// 모든 근무버전에서 휴가 대체 계산 (지금 열린 버전이 우선) — 다른 분기 날짜 휴가도 보이게
+function allWardSubstitutions(){
+  const out={},act=state.schedule;
+  (state.scheduleVersions||[]).map(v=>v.schedule).filter(sc=>sc&&sc!==act).forEach(sc=>Object.assign(out,wardSubstitutions(sc)));
+  if(act)Object.assign(out,wardSubstitutions(act));
   return out;
 }
 function leaveMark(n,key,du){
@@ -2253,14 +2260,14 @@ function renderLeaves(){
   state.leaves=state.leaves||[];
   if(state.schedule&&!state.schedule.leaveCells)reapplyChangesToSchedule();
   const sc=state.schedule,names=[...new Set([...activeNames(),...scheduleStaffList().map(s=>s.name)])];
-  const subs=sc?wardSubstitutions(sc):{};
+  const subs=allWardSubstitutions();
   const rows=state.leaves.map((l,i)=>{
     const imp=[],conf=[];
-    if(sc&&l.name&&l.start){const end=leaveEnd(l);let g=0;for(let d=l.start;d<=end&&g<93;d=addDays(d,1),g++){(subs[d]||[]).filter(s=>s.orig===l.name).forEach(s=>imp.push(`${d.slice(5)} 채혈 → <strong>${esc(s.sub||'대기자 없음')}</strong>`));const c=sc.leaveCells?.[l.name+'|'+d];if(c?.conflict)conf.push(`${d.slice(5)} ${esc(c.conflict)}`)}}
+    if(l.name&&l.start){const end=leaveEnd(l);let g=0;for(let d=l.start;d<=end&&g<93;d=addDays(d,1),g++){(subs[d]||[]).filter(s=>s.orig===l.name).forEach(s=>imp.push(`${d.slice(5)} 채혈 → <strong>${esc(s.sub||'대기자 없음')}</strong>`));const c=sc?.leaveCells?.[l.name+'|'+d];if(c?.conflict)conf.push(`${d.slice(5)} ${esc(c.conflict)}`)}}
     const info=(imp.length?imp.join('<br>'):'<span class="hint">채혈 영향 없음</span>')+(conf.length?`<div class="leave-conflict">⚠ 근무변경 필요: ${conf.join(', ')}</div>`:'');
     return `<tr data-leave-row="${i}"><td>${i+1}</td><td><select data-lv-field="name"><option value="">선택</option>${names.map(n=>`<option ${n===l.name?'selected':''}>${esc(n)}</option>`).join('')}</select></td><td><input type="date" data-lv-field="start" value="${esc(l.start||'')}"></td><td><input type="date" data-lv-field="end" value="${esc(l.end||'')}"></td><td><select data-lv-field="type">${LEAVE_TYPES.map(t=>`<option ${t===l.type?'selected':''}>${t}</option>`).join('')}</select></td><td><input data-lv-field="reason" value="${esc(l.reason||'')}"></td><td>${l.srvId?'<span class="pill green">앱</span>':'<span class="pill">PC</span>'}</td><td class="left" style="white-space:normal;min-width:220px">${info}</td><td><button class="btn small danger" data-lv="leave-delete">삭제</button></td></tr>`;
   }).join('');
-  const months=monthKeys();let m=state.ui.leaveMonth||months[0];if(!months.includes(m))m=months[0];
+  const months=[...new Set([...monthKeys(),...Object.keys(subs).map(k=>k.slice(0,7))])].sort();let m=state.ui.leaveMonth||months[0];if(!months.includes(m))m=months[0];
   const subRows=Object.keys(subs).filter(k=>!m||k.startsWith(m)).sort().map(k=>subs[k].map(s=>`<tr><td>${dateLabel(k)}</td><td>${esc(s.orig)}</td><td><strong>${esc(s.sub||'대기자 없음')}</strong></td></tr>`).join('')).join('');
   return viewHeader('휴가 등록','평일 휴가자는 근무(D)에서 빠지고, 병동채혈 순번상 다음 대기자가 자동으로 채혈 인원에 들어갑니다.',`<button class="btn" data-lv="leave-export">엑셀 내보내기</button><button class="btn primary" data-lv="leave-add">휴가 추가</button>`)+`
   <section class="card"><div class="notice">1. <strong>연차·오전반차·공가·병가·경조·기타</strong>는 평일 D가 비워지고 병동채혈 명단에서 빠집니다. <strong>오후반차</strong>는 오전 채혈이 가능하므로 D를 유지합니다.<br>2. 채혈 대체자는 <strong>순번상 다음 대기자</strong>이며, 그 사람이 야간·휴무·휴가 등으로 D가 아니면 <strong>그다음 대기자</strong>가 자동으로 들어갑니다.<br>3. 휴가일에 N1·N2·주말 근무가 있으면 ⚠로 표시됩니다. 그 근무는 [06 근무 변경]에서 대체자를 지정하세요.<br>4. <span class="pill green">앱</span> 항목은 폰 앱에서 등록되어 [12 앱·서버 연동]에서 가져온 휴가입니다.</div>
