@@ -817,6 +817,39 @@ function bloodViewCard() {
     <label style="display:flex;gap:10px;align-items:center;font-size:15px"><input type="checkbox" id="myBlood" style="width:22px;height:22px;margin:0" ${mine ? 'checked' : ''}> 병동채혈 근무·변동·알림 보기</label>
     <p class="muted">끄면 <b>내 화면</b>에서 병동채혈 근무·대기 순번·채혈 변동이 보이지 않고, 병동채혈 알림도 오지 않습니다. 다른 사람에게는 영향이 없습니다.${S.bloodGlobal ? '' : '<br><b>지금은 관리자가 병동채혈 기능 전체를 꺼 두었습니다.</b>'}</p></div>`;
 }
+// 부팀장·기사장: 결재 서명 한 번 등록 → 신청서 결재란에 자동
+const isApprover = () => S.me && ['approver1', 'approver2', 'writer'].includes(S.me.role);
+function apprSignCard() {
+  if (!isApprover()) return '';
+  return `<div class="card" id="apprSignCard"><h3>결재 서명 등록</h3>
+    <p class="muted">한 번 등록하면 당직변경신청서를 출력할 때 결재란(${S.me.role === 'approver2' ? '기사장' : '부팀장'})에 이 서명이 들어갑니다. 승인은 [승인] 버튼만 누르면 됩니다.</p>
+    <div id="apprSignNow" class="muted">불러오는 중…</div>
+    ${sigBlock('apprSig')}
+    <div class="row" style="margin-top:8px"><button class="b" id="apprSignSave">서명 등록</button><button class="b sec" id="apprSignDel">등록 서명 삭제</button></div></div>`;
+}
+function bindApprSign(v) {
+  if (!isApprover() || !$('#apprSig', v)) return;
+  const pad = mountSig(v, 'apprSig');
+  const show = async () => {
+    try {
+      const r = (await rpc('get_approval_signs')) || [];
+      const m = r.find((x) => x.staff_id === S.me.id);
+      $('#apprSignNow', v).innerHTML = m ? `현재 등록된 서명:<br><img src="${m.sign}" alt="서명" style="height:56px;background:#fff;border:1px solid #ddd;border-radius:6px;margin-top:4px">` : '등록된 서명이 없습니다. 아래에 서명하고 [서명 등록]을 누르세요.';
+    } catch (e) { $('#apprSignNow', v).textContent = errText(e); }
+  };
+  show();
+  $('#apprSignSave', v).onclick = async (e) => {
+    if (pad.isEmpty && pad.isEmpty()) { toast('서명을 해 주세요'); return; }
+    busy(e.target, true);
+    try { await rpc('set_my_approval_sign', { p_sign: pad.data() }); pad.clear(); toast('결재 서명을 등록했습니다'); show(); }
+    catch (err) { toast(errText(err)); }
+    busy(e.target, false);
+  };
+  $('#apprSignDel', v).onclick = async (e) => {
+    if (!confirm('등록된 결재 서명을 삭제할까요? (출력 시 결재란이 빈칸이 됩니다)')) return;
+    try { await rpc('set_my_approval_sign', { p_sign: null }); toast('삭제했습니다'); show(); } catch (err) { toast(errText(err)); }
+  };
+}
 function bindBloodView(v) {
   const c = $('#myBlood', v); if (!c) return;
   c.onchange = async () => {
@@ -834,8 +867,8 @@ async function vAdmin() {
     <div class="row" style="margin-bottom:10px">${tabs.map(([k, l]) => `<button class="b sm ${S.adminTab === k ? '' : 'sec'}" data-at="${k}">${l}${k === 'pending' && S.counts.admin ? ` (${S.counts.admin})` : ''}</button>`).join('')}</div>`;
   const body = await ({ pending: aPending, staff: aStaff, types: aTypes, settings: aSettings }[S.adminTab])();
   return {
-    html: head + body.html + (S.adminTab === 'settings' ? bloodViewCard() : ''),
-    mount: (v) => { $$('[data-at]', v).forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; render(); }); body.mount && body.mount(v); bindBloodView(v); },
+    html: head + body.html + (S.adminTab === 'pending' ? apprSignCard() : '') + (S.adminTab === 'settings' ? bloodViewCard() : ''),
+    mount: (v) => { $$('[data-at]', v).forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; render(); }); body.mount && body.mount(v); bindBloodView(v); bindApprSign(v); },
   };
 }
 
@@ -1085,9 +1118,15 @@ const FORM_IMGS = ['form-top.png', 'form-bottom.jpg'];
 FORM_IMGS.forEach((u) => { const im = new Image(); im.src = u; });
 const ROWS_PER_PAGE = 9;
 // sel: 출력할 근무변경들, all: 서명을 찾아볼 전체 목록 (해당 건에 서명이 없으면 그 사람이 앱에서 한 가장 최근 서명)
-function printSwaps(sel, all) {
+function printSwaps(sel, all, signs) {
   sel = (sel || []).filter(Boolean);
   if (!sel.length) return;
+  // 결재 서명(부팀장·기사장이 앱에 등록한 것)을 먼저 불러옴
+  if (!signs) {
+    rpc('get_approval_signs').then((r) => printSwaps(sel, all, Object.fromEntries((r || []).map((x) => [x.staff_id, x.sign]))))
+      .catch(() => printSwaps(sel, all, {}));
+    return;
+  }
   all = (all && all.length ? all : sel).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   const cf = formConf();
   const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -1156,8 +1195,9 @@ function printSwaps(sel, all) {
     { role: '기사장', name: a2id ? nameOf(a2id) : cf.a2Name, sign: '', app: main.filter((r) => r.approve2_by) },
     ...(cf.chiefOn ? [{ role: cf.chiefRole, name: cf.chiefName, sign: '' }] : []),
   ];
-  // 결재란(부팀장·기사장)은 자필 서명 — 서명 이미지 넣지 않음
-  sl.forEach((x) => { x.sign = ''; });
+  // 결재란: 부팀장·기사장이 앱에 등록한 결재 서명 (없으면 빈칸 → 자필)
+  sl[0].sign = (a1id && signs[a1id]) || '';
+  sl[1].sign = (a2id && signs[a2id]) || '';
   const pending = sel.filter((r) => r.status !== 'approved');
   const note = pending.length ? `※ 승인 전 건 포함: ${pending.map((r) => `${kd(r.give_date)} ${nameOf(r.requester_id)}(${STATUS[r.status] || r.status})`).join(', ')}` : '';
   const pages = [];
