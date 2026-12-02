@@ -820,6 +820,7 @@ function reapplyChangesToSchedule(){
   const schedule=state.schedule;if(!schedule)return false;
   const base=schedule.baseDuties||schedule.original||schedule.duties;if(!base)return false;
   if(!schedule.baseDuties)schedule.baseDuties=structuredClone(base);
+  PRE_DUTIES.delete(schedule);
   const duties=structuredClone(schedule.baseDuties),changedCells={},changeLog=[],dateSet=new Set((schedule.dates||[]).map(x=>x.key));
   const activeDutyMap={};
   Object.keys(duties).forEach(n=>{
@@ -1457,8 +1458,8 @@ function replacementRows(){
   });
   const dateSet=new Set(state.schedule.dates.map(x=>x.key));
   state.changes.filter(c=>c.applied&&dateSet.has(c.date)).forEach(c=>rows.push({kind:c.preChange?'사전변경':'수동 변경',date:c.date,duty:c.duty||'',original:c.exclude||'',replacement:c.include||'',reason:c.reason||'사용자 변경'}));
-  const wch=wardChangeSubs(state.schedule);Object.keys(wch).filter(k=>dateSet.has(k)).forEach(k=>wch[k].forEach(x=>rows.push({kind:'근무변경 채혈 대체',date:k,duty:'채혈',original:x.orig,replacement:x.sub||'미배정',reason:'근무변경(야간·오프) · 병동채혈 다음 대기자'})));
-  const wsub=wardSubstitutions(state.schedule);Object.keys(wsub).filter(k=>dateSet.has(k)).forEach(k=>wsub[k].forEach(s=>{const lc=state.schedule.leaveCells?.[s.orig+'|'+k];rows.push({kind:'휴가 대체',date:k,duty:'채혈',original:s.orig,replacement:s.sub||'미배정',reason:`${lc?.type||'휴가'} · 병동채혈 다음 대기자`})}));
+  const wch=wardChangeSubs(state.schedule);Object.keys(wch).filter(k=>dateSet.has(k)).forEach(k=>wch[k].forEach(x=>rows.push({kind:'근무변경 채혈 대체',date:k,duty:'채혈',original:x.orig,replacement:x.sub||'대체 없음(인원 조정)',reason:'근무변경(야간·오프) · 병동채혈 다음 대기자'})));
+  const wsub=wardSubstitutions(state.schedule);Object.keys(wsub).filter(k=>dateSet.has(k)).forEach(k=>wsub[k].forEach(s=>{const lc=state.schedule.leaveCells?.[s.orig+'|'+k];rows.push({kind:'휴가 대체',date:k,duty:'채혈',original:s.orig,replacement:s.sub||'대체 없음(인원 조정)',reason:`${lc?.type||'휴가'} · 병동채혈 다음 대기자`})}));
   return rows.sort((a,b)=>a.date.localeCompare(b.date)||a.kind.localeCompare(b.kind)||a.duty.localeCompare(b.duty));
 }
 function historySheets(){
@@ -2194,6 +2195,28 @@ function wardLeaveCount(key){
   const grp=new Set(effectiveGroup('병동채혈조'));
   return new Set(activeLeaves().filter(l=>grp.has(l.name)&&!LEAVE_KEEP_DUTY.has(l.type||'연차')&&key>=l.start&&key<=leaveEnd(l)).map(l=>l.name)).size;
 }
+// 변동 기준 근무: 생성 근무 + 사전변경(발표 전 변경)만 반영, 휴가 미반영
+const PRE_DUTIES=new WeakMap();
+function preChangeDuties(sc=state.schedule){
+  if(!sc)return {};
+  if(PRE_DUTIES.has(sc))return PRE_DUTIES.get(sc);
+  const base=sc.baseDuties||sc.duties||{},duties=structuredClone(base),map={},dateSet=new Set((sc.dates||[]).map(x=>x.key));
+  Object.keys(duties).forEach(n=>{map[n]={};Object.keys(duties[n]).forEach(k=>{const du=duties[n][k];map[n][k]=du?[du]:[]})});
+  (state.changes||[]).filter(c=>c.applied&&c.preChange).forEach(c=>{try{applySingleChangeRecord(c,duties,map,dateSet,sc)}catch(e){}});
+  PRE_DUTIES.set(sc,duties);return duties;
+}
+// 원래 병동채혈자(변동 기준): 휴가·근무변경이 없었다면 배정됐을 사람 — 휴가자 없을 때 인원만큼
+function wardBaseList(x,sc=state.schedule,rules){
+  const r={...DEFAULT_RULES,...(rules||sc?.rules||state.rules||{})},need=wardNeed(x,r,'noleave');if(!need)return [];
+  const pre=preChangeDuties(sc);
+  return effectiveGroup('병동채혈조').filter(n=>eligible(n,x.key)&&(pre[n]?pre[n][x.key]==='D':!x.isHoliday)).slice(0,need);
+}
+// 원래 채혈자 중 휴가·근무변경(야간·오프)으로 빠진 사람 수
+function wardAbsentCount(x,sc=state.schedule){
+  if(!sc||!sc.duties)return 0;
+  const du=sc.duties;
+  return wardBaseList(x,sc).filter(n=>wardLeaveOff(n,x.key)||(du[n]?du[n][x.key]!=='D':false)).length;
+}
 // 화·수·금: 채혈조 휴가자 없으면 8명, 휴가자 있으면(몇 명이든) 7명 / 월·목: 10명 (휴가자는 다음 순번이 채움)
 function wardNeed(x,rules,opt){
   if(!x||x.isHoliday)return 0;
@@ -2204,7 +2227,7 @@ function wardNeed(x,rules,opt){
     if(WARD_LEGACY)return 7;
     if(opt==='leave')return withLeave;
     if(opt==='noleave')return noLeave;
-    return wardLeaveCount(x.key)>0?withLeave:noLeave;
+    return (wardLeaveCount(x.key)>0||wardAbsentCount(x)>0)?withLeave:noLeave; // 휴가·야간 등으로 1명 빠지면 7명, 2명부터 다음 순번이 채움
   }
   return 0;
 }
@@ -2228,35 +2251,32 @@ function applyLeavesToDuties(duties,activeDutyMap,dates){
 // 휴가로 빠진 채혈 인원 → 순번상 다음 대기자(안 되면 그다음) 매칭
 // 근무표 생성 뒤 들어온 직원(근무 칸 없음)은 평일 정상근무(D)로 봄 — 앱 채혈 명단(appWardList)과 같은 기준
 function wardLeaveOff(n,key){return activeLeaves().some(l=>l.name===n&&!LEAVE_KEEP_DUTY.has(l.type||'연차')&&key>=l.start&&key<=leaveEnd(l))}
-function wardSubstitutions(sc=state.schedule){
+// 원래 채혈자(변동 기준) ↔ 현재 채혈자 비교 → 빠진 사람과 들어온 사람을 순서대로 짝지음
+// 화·수·금 1명만 빠지면 7명(대체 없음), 2명부터 다음 순번이 채움 / 월·목은 빠진 만큼 채움
+function wardDiff(sc=state.schedule){
   const out={};if(!sc||!sc.duties||!sc.dates)return out;
   const order=effectiveGroup('병동채혈조'),rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},du=sc.duties;
-  (sc.dates||[]).forEach(x=>{
+  sc.dates.forEach(x=>{
     const need=wardNeed(x,rules);if(!need)return;
-    const removed=new Set(order.filter(n=>du[n]?(sc.leaveCells?.[n+'|'+x.key]?.removed||(!x.isHoliday&&du[n][x.key]==='D'&&wardLeaveOff(n,x.key))):(!x.isHoliday&&wardLeaveOff(n,x.key))));
-    if(!removed.size)return;
-    const base=n=>du[n]?du[n][x.key]==='D':!x.isHoliday;
-    const now=order.filter(n=>eligible(n,x.key)&&!removed.has(n)&&base(n)).slice(0,need);
-    const orig=order.filter(n=>eligible(n,x.key)&&(base(n)||removed.has(n))).slice(0,need);
-    const outs=orig.filter(n=>!now.includes(n)),ins=now.filter(n=>!orig.includes(n));
-    if(outs.length)out[x.key]=outs.map((o,i)=>({orig:o,sub:ins[i]||''}));
+    const before=wardBaseList(x,sc,rules);if(!before.length)return;
+    const now=order.filter(n=>eligible(n,x.key)&&(du[n]?du[n][x.key]==='D':(!x.isHoliday&&!wardLeaveOff(n,x.key)))).slice(0,need);
+    const outs=before.filter(n=>!now.includes(n)),ins=now.filter(n=>!before.includes(n));
+    if(outs.length)out[x.key]=outs.map((o,i)=>({orig:o,sub:ins[i]||'',cause:wardLeaveOff(o,x.key)?'leave':'change'}));
   });
+  return out;
+}
+function wardSubstitutions(sc=state.schedule){
+  const out={},d=wardDiff(sc);
+  Object.keys(d).forEach(k=>{const a=d[k].filter(z=>z.cause==='leave');if(a.length)out[k]=a});
+  return out;
+}
+// 근무변경(야간 배정·다음날 오프 등)으로 빠진 병동채혈자
+function wardChangeSubs(sc=state.schedule){
+  const out={},d=wardDiff(sc);
+  Object.keys(d).forEach(k=>{const a=d[k].filter(z=>z.cause==='change');if(a.length)out[k]=a});
   return out;
 }
 // 모든 근무버전에서 휴가 대체 계산 (지금 열린 버전이 우선) — 다른 분기 날짜 휴가도 보이게
-// 근무변경(야간 배정·다음날 오프 등)으로 바뀐 병동채혈 인원 — 변경 전 근무 기준 명단과 비교
-function wardChangeSubs(sc=state.schedule){
-  const out={};if(!sc||!sc.duties||!sc.dates)return out;
-  const d0=sc.baseDuties||sc.duties,du=sc.duties,order=effectiveGroup('병동채혈조'),rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})};
-  sc.dates.forEach(x=>{
-    const need=wardNeed(x,rules);if(!need)return;
-    const pick=(m)=>order.filter(n=>eligible(n,x.key)&&!wardLeaveOff(n,x.key)&&(m[n]?m[n][x.key]==='D':!x.isHoliday)).slice(0,need);
-    const before=pick(d0),now=pick(du);
-    const outs=before.filter(n=>!now.includes(n)),ins=now.filter(n=>!before.includes(n));
-    if(outs.length)out[x.key]=outs.map((o,i)=>({orig:o,sub:ins[i]||''}));
-  });
-  return out;
-}
 function allWardSubstitutions(){
   const out={},act=state.schedule;
   (state.scheduleVersions||[]).map(v=>v.schedule).filter(sc=>sc&&sc!==act).forEach(sc=>Object.assign(out,wardSubstitutions(sc)));
@@ -2277,12 +2297,12 @@ function renderLeaves(){
   const subs=allWardSubstitutions();
   const rows=state.leaves.map((l,i)=>{
     const imp=[],conf=[];
-    if(l.name&&l.start){const end=leaveEnd(l);let g=0;for(let d=l.start;d<=end&&g<93;d=addDays(d,1),g++){(subs[d]||[]).filter(s=>s.orig===l.name).forEach(s=>imp.push(`${d.slice(5)} 채혈 → <strong>${esc(s.sub||'대기자 없음')}</strong>`));const c=sc?.leaveCells?.[l.name+'|'+d];if(c?.conflict)conf.push(`${d.slice(5)} ${esc(c.conflict)}`)}}
+    if(l.name&&l.start){const end=leaveEnd(l);let g=0;for(let d=l.start;d<=end&&g<93;d=addDays(d,1),g++){(subs[d]||[]).filter(s=>s.orig===l.name).forEach(s=>imp.push(`${d.slice(5)} 채혈 → <strong>${esc(s.sub||'대체 없음(인원 조정)')}</strong>`));const c=sc?.leaveCells?.[l.name+'|'+d];if(c?.conflict)conf.push(`${d.slice(5)} ${esc(c.conflict)}`)}}
     const info=(imp.length?imp.join('<br>'):'<span class="hint">채혈 영향 없음</span>')+(conf.length?`<div class="leave-conflict">⚠ 근무변경 필요: ${conf.join(', ')}</div>`:'');
     return `<tr data-leave-row="${i}"><td>${i+1}</td><td><select data-lv-field="name"><option value="">선택</option>${names.map(n=>`<option ${n===l.name?'selected':''}>${esc(n)}</option>`).join('')}</select></td><td><input type="date" data-lv-field="start" value="${esc(l.start||'')}"></td><td><input type="date" data-lv-field="end" value="${esc(l.end||'')}"></td><td><select data-lv-field="type">${LEAVE_TYPES.map(t=>`<option ${t===l.type?'selected':''}>${t}</option>`).join('')}</select></td><td><input data-lv-field="reason" value="${esc(l.reason||'')}"></td><td>${l.srvId?'<span class="pill green">앱</span>':'<span class="pill">PC</span>'}</td><td class="left" style="white-space:normal;min-width:220px">${info}</td><td><button class="btn small danger" data-lv="leave-delete">삭제</button></td></tr>`;
   }).join('');
   const months=[...new Set([...monthKeys(),...Object.keys(subs).map(k=>k.slice(0,7))])].sort();let m=state.ui.leaveMonth||months[0];if(!months.includes(m))m=months[0];
-  const subRows=Object.keys(subs).filter(k=>!m||k.startsWith(m)).sort().map(k=>subs[k].map(s=>`<tr><td>${dateLabel(k)}</td><td>${esc(s.orig)}</td><td><strong>${esc(s.sub||'대기자 없음')}</strong></td></tr>`).join('')).join('');
+  const subRows=Object.keys(subs).filter(k=>!m||k.startsWith(m)).sort().map(k=>subs[k].map(s=>`<tr><td>${dateLabel(k)}</td><td>${esc(s.orig)}</td><td><strong>${esc(s.sub||'대체 없음(인원 조정)')}</strong></td></tr>`).join('')).join('');
   return viewHeader('휴가 등록','평일 휴가자는 근무(D)에서 빠지고, 병동채혈 순번상 다음 대기자가 자동으로 채혈 인원에 들어갑니다.',`<button class="btn" data-lv="leave-export">엑셀 내보내기</button><button class="btn primary" data-lv="leave-add">휴가 추가</button>`)+`
   <section class="card"><div class="notice">1. <strong>연차·오전반차·공가·병가·경조·기타</strong>는 평일 D가 비워지고 병동채혈 명단에서 빠집니다. <strong>오후반차</strong>는 오전 채혈이 가능하므로 D를 유지합니다.<br>2. 채혈 대체자는 <strong>순번상 다음 대기자</strong>이며, 그 사람이 야간·휴무·휴가 등으로 D가 아니면 <strong>그다음 대기자</strong>가 자동으로 들어갑니다.<br>3. 휴가일에 N1·N2·주말 근무가 있으면 ⚠로 표시됩니다. 그 근무는 [06 근무 변경]에서 대체자를 지정하세요.<br>4. <span class="pill green">앱</span> 항목은 폰 앱에서 등록되어 [12 앱·서버 연동]에서 가져온 휴가입니다.</div>
   ${sc?'':'<div class="notice warn" style="margin-top:10px">선택된 근무표가 없어 채혈 영향은 계산되지 않습니다. [07 근무표]에서 근무버전을 선택하세요.</div>'}
@@ -2455,6 +2475,7 @@ function buildPublishPayload(){
     rules:{nightNextDayOff:rules.nightNextDayOff!==false},
     guide:rules.holidayGuideText||'',
     wardList:appWardList(sc),wardGroup:effectiveGroup('병동채혈조'),
+    wardBase:Object.fromEntries(sc.dates.map(x=>[x.key,wardBaseList(x,sc,rules)]).filter(([,v])=>v.length)),
     changes:(state.changes||[]).filter(c=>c.applied&&c.date).map(c=>({id:c.id,date:c.date,duty:c.duty||'',exclude:c.exclude||'',include:c.include||'',reason:c.reason||'',srvId:c.srvId||'',preChange:!!c.preChange,createdAt:c.createdAt||''})),
     leaves:activeLeaves().map(l=>({id:l.id,name:l.name,start:l.start,end:leaveEnd(l),type:l.type||'연차',reason:l.reason||'',srvId:l.srvId||''})),
     included:{changes:(state.changes||[]).filter(c=>c.srvId).map(c=>c.srvId),leaves:(state.leaves||[]).filter(l=>l.srvId).map(l=>l.srvId)},
