@@ -549,7 +549,7 @@ function bloodSubSheet(d, blood, wait, lv, duty) {
 }
 
 /* ───── 화면: 휴가 ───── */
-const LEAVE_KINDS = ['연차', '반차(오전)', '반차(오후)', '공가', '병가', '경조', '기타'];
+const LEAVE_KINDS = ['연차', '오전반차', '오후반차', '공가', '병가', '경조', '기타']; // 프로그램과 같은 이름 (오후반차는 채혈 대체 없음)
 async function vLeave() {
   const [from, to] = monthRange(S.month);
   const [mine, all] = await Promise.all([
@@ -564,7 +564,7 @@ async function vLeave() {
       <p class="muted" id="lcount" style="margin:4px 0 0"></p>
       <label>종류</label><select id="lk">${LEAVE_KINDS.map((k) => `<option>${k}</option>`).join('')}</select>
       <label>메모 (선택)</label><input id="ln" maxlength="100">
-      <p class="muted">${S.bloodOn ? '병동채혈 날에 휴가를 넣으면 다음 순번 대기자에게 자동으로 대체 알림이 갑니다. ' : ''}야간·주말 근무일은 근무변경을 먼저 신청하세요.</p>
+      <p class="muted">${S.bloodOn ? '병동채혈 날에 휴가를 넣으면 다음 순번 대기자에게 자동으로 대체 알림이 갑니다 (오후반차는 오전 채혈을 하므로 대체 없음). ' : ''}야간·주말 근무일은 근무변경을 먼저 신청하세요.</p>
       <button class="b full" style="margin-top:8px">휴가 등록</button></form></div>
     <div class="card"><h3>내 휴가</h3>
       ${mine.length ? mine.map((l) => `<div class="item row"><div class="grow"><b>${kd(l.leave_date)}</b> ${esc(l.kind)}

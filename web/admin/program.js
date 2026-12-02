@@ -2182,7 +2182,7 @@ function bindView(){bindPersonComboEvents();if(bindView.bound)return;bindView.bo
  *  - 'D'가 비면 병동채혈 명단에서 빠지므로, 순번상 다음 대기자가 자동으로 채혈 인원에 들어옴
  * ===================================================================== */
 const LEAVE_TYPES=['연차','오전반차','오후반차','공가','병가','경조','기타'];
-const LEAVE_KEEP_DUTY=new Set(['오후반차']); // 오전 근무(채혈) 가능 → D 유지
+const LEAVE_KEEP_DUTY=new Set(['오후반차','반차(오후)']); // 오전 근무(채혈) 가능 → D 유지
 const SYNC_KEY='kumc-duty-sync-v1';
 function leaveShort(t){return ({'연차':'연','오전반차':'오전','오후반차':'오후','공가':'공','병가':'병','경조':'경','기타':'휴'})[t]||'휴'}
 function activeLeaves(){return (state.leaves||[]).filter(l=>l&&l.status!=='취소'&&l.name&&parseDate(l.start))}
