@@ -28,11 +28,13 @@ const shiftHours = (s) => { const t = typeOf(s.shift_type); return Number((isWee
 const ROLES = { staff: '직원', leader: '부팀장', writer: '근무표작성자', approver1: '관리자(부팀장)', approver2: '관리자(기사장)' };
 const isAdmin = () => !!S.me && ['writer', 'approver1', 'approver2'].includes(S.me.role);
 const hasRole = (r) => S.staff.some((x) => x.active && x.role === r);
+// 2차 승인 단계: 기사장이 있고 알림(푸시)을 켠 경우만
+const has2nd = () => hasRole('approver2') && S.a2On !== false;
 // 이 요청을 내가 지금 승인할 수 있는가
 const canApprove = (r) => {
   if (!S.me) return false;
   if (r.status === 'pending_admin') return S.me.role === 'approver1' || (!hasRole('approver1') && ['writer', 'approver2'].includes(S.me.role));
-  if (r.status === 'pending_admin2') return S.me.role === 'approver2';
+  if (r.status === 'pending_admin2') return S.me.role === 'approver2' || (!S.a2On && (S.me.role === 'approver1' || (!hasRole('approver1') && S.me.role === 'writer')));
   return false;
 };
 const canDecideCancel = () => !!S.me && (S.me.role === 'approver1' || (S.me.role === 'writer' && !hasRole('approver1')));
@@ -130,6 +132,7 @@ async function loadBase() {
   ]);
   S.staff = staff; S.types = types;
   if (S.me) S.me = S.staff.find((x) => x.id === S.me.id) || S.me;
+  try { S.a2On = await rpc('approver2_alert_on'); } catch { S.a2On = true; }
   try { const g = await rpc('get_settings'); S.bloodGlobal = g.blood_enabled !== false; S.form = g; } catch { S.bloodGlobal = true; S.form = {}; }
   // 병동채혈: 전체 설정이 켜져 있고, 본인도 켜 둔 경우에만 보임
   S.bloodOn = S.bloodGlobal && (!S.me || S.me.blood_view !== false);
@@ -676,7 +679,10 @@ async function vSwap() {
   if (isAdmin()) {
     const [mf, mt] = monthRange(S.month);
     const rows = swapRows(list, (x) => x.date >= mf && x.date <= mt);
-    adminCard = `<div class="card" data-scope="month">${monthBar('sm')}<h3>이 달 근무변경 (${rows.length}건)</h3>${pickBar('month', rows.some((x) => printable(x.r)))}
+    const monthOk = [...new Set(rows.filter((x) => x.r.status === 'approved').map((x) => x.r.id))];
+    adminCard = `<div class="card" data-scope="month">${monthBar('sm')}<h3>이 달 근무변경 (${rows.length}건)</h3>
+      ${monthOk.length ? `<button class="b full" data-printmonth="${monthOk.join(',')}" style="margin:2px 0 8px">이 달 승인 건 한 번에 출력 (${monthOk.length}건) — 부팀장·기사장 자필 서명용</button>` : ''}
+      ${pickBar('month', rows.some((x) => printable(x.r)))}
       ${rows.length ? rows.map((x) => swapRowHtml(x, printBtn(x) + ' ' + cancelBtn(x) + (canApprove(x.r) && x.date === x.r.give_date ? ' <a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : ''))).join('') : '<p class="muted">이 달 근무변경이 없습니다.</p>'}</div>`;
   }
   return {
@@ -686,6 +692,7 @@ async function vSwap() {
     <div class="card" data-scope="mine"><h3>내 근무변경 (날짜순)</h3>${pickBar('mine', myRows.some((x) => printable(x.r)))}${myRows.length ? myRows.map((x) => swapRowHtml(x, cancelBtn(x) + ' ' + printBtn(x))).join('') : '<p class="muted">근무변경 내역이 없습니다.</p>'}</div>`,
     mount: (v) => {
       if (isAdmin()) bindMonthBar(v, 'sm');
+      $$('[data-printmonth]', v).forEach((b) => b.onclick = () => { const ids = new Set(b.dataset.printmonth.split(',').map(Number)); printSwaps(list.filter((r) => ids.has(r.id)), list); });
       $$('[data-print]', v).forEach((b) => b.onclick = () => printSwaps([list.find((r) => r.id === Number(b.dataset.print))], list));
       // 선택 출력: 같은 건이 두 목록에 있어도 함께 체크됨
       const picked = new Set();
@@ -847,7 +854,7 @@ async function aPending() {
     <div class="row"><button class="b sec sm" data-print="${r.id}">신청서 출력</button><span class="grow"></span>${btns || ''}</div></div>`;
   return {
     html: `<div class="card"><h3>내가 승인할 근무변경 (${mine.length})</h3>${roleNote}
-      ${mine.length ? mine.map((r) => item(r, `<button class="b ok sm" data-ok="${r.id}">${r.status === 'pending_admin2' || !hasRole('approver2') ? '최종 승인' : '1차 승인'}</button><button class="b bad sm" data-no="${r.id}">반려</button>`)).join('') : '<p class="muted">없습니다.</p>'}</div>
+      ${mine.length ? mine.map((r) => item(r, `<button class="b ok sm" data-ok="${r.id}">${r.status === 'pending_admin2' || !has2nd() ? '최종 승인' : '1차 승인'}</button><button class="b bad sm" data-no="${r.id}">반려</button>`)).join('') : '<p class="muted">없습니다.</p>'}</div>
       <div class="card" style="${cxReq.length ? 'border-color:#EF9F27' : ''}"><h3>근무변경 취소 요청 (${cxReq.length})</h3>
       ${cxReq.length ? cxReq.map((r) => `<div class="item"><div>${swapLine(r)}</div>
         <div class="muted">요청: ${esc(nameOf(r.cancel_req_by))} · ${new Date(r.cancel_req_at).toLocaleDateString('ko-KR')} · 사유: ${esc(r.cancel_req_reason || '')}</div>
@@ -870,7 +877,7 @@ async function aPending() {
       });
       $$('[data-ok]', v).forEach((b) => b.onclick = async () => {
         const r = list.find((x) => x.id === Number(b.dataset.ok)); if (!r) return;
-        const final = r.status === 'pending_admin2' || !hasRole('approver2');
+        const final = r.status === 'pending_admin2' || !has2nd();
         if (!confirm(`${nameOf(r.requester_id)} → ${nameOf(r.target_id)}\n${kd(r.give_date)} ${r.give_type}${r.take_date ? ` / ${kd(r.take_date)} ${r.take_type}` : ''}\n\n${final ? '최종 승인하면 근무표에 바로 반영됩니다.' : '1차 승인 후 기사장에게 2차 승인 요청이 갑니다.'}\n승인할까요?`)) return;
         busy(b, true);
         try {
@@ -893,7 +900,7 @@ async function aPending() {
 
 function approveSheet(r) {
   if (!r) return;
-  const final = r.status === 'pending_admin2' || !hasRole('approver2');
+  const final = r.status === 'pending_admin2' || !has2nd();
   openSheet(`<h3>${final ? '최종 승인' : '1차 승인'}</h3>
     <div class="card">${swapLine(r)}${r.reason ? `<div class="muted">사유: ${esc(r.reason)}</div>` : ''}</div>
     <p class="muted">${final ? '승인하면 근무표에 바로 반영되고 당사자에게 알림이 갑니다.' : '1차 승인 후 관리자(기사장)에게 2차 승인 요청이 갑니다.'}</p>
@@ -1064,6 +1071,9 @@ const FORM_CSS = `
 #print .dpaper .duty-signline strong{font-weight:700}
 #print .dpaper .duty-signline span{color:rgba(0,0,0,.5);margin-left:3px;position:relative}
 #print .dpaper .duty-signline span{display:inline-block;min-width:16mm;text-align:center}
+#print .dpaper .duty-signline em.appok{position:absolute;top:100%;left:0;right:0;margin-top:1.5mm;font-style:normal;font-size:8pt;line-height:1.35;color:#333;white-space:normal}
+#print .dpaper .duty-signline>div:nth-child(2) em.appok{text-align:center}
+#print .dpaper .duty-signline>div:nth-child(3) em.appok{text-align:right}
 #print .dpaper .duty-signline span img{position:absolute;left:50%;top:50%;transform:translate(-50%,-55%);height:11mm;max-width:20mm;object-fit:contain}
 #print .dpaper .note{bottom:26mm!important}
 #print .dpaper footer{position:absolute;left:10mm;right:10mm;bottom:9mm;display:flex;align-items:center;font-weight:700}
@@ -1142,8 +1152,8 @@ function printSwaps(sel, all) {
   const a1id = latest('approve1_by') || idByName(roleName('approver1'));
   const a2id = latest('approve2_by') || idByName(roleName('approver2'));
   const sl = [
-    { role: '부팀장', name: a1id ? nameOf(a1id) : cf.a1Name, sign: apprSign(a1id) },
-    { role: '기사장', name: a2id ? nameOf(a2id) : cf.a2Name, sign: a2id && latest('approve2_by') ? apprSign(a2id) : '' },
+    { role: '부팀장', name: a1id ? nameOf(a1id) : cf.a1Name, sign: '', app: main.filter((r) => r.approve1_by) },
+    { role: '기사장', name: a2id ? nameOf(a2id) : cf.a2Name, sign: '', app: main.filter((r) => r.approve2_by) },
     ...(cf.chiefOn ? [{ role: cf.chiefRole, name: cf.chiefName, sign: '' }] : []),
   ];
   // 결재란(부팀장·기사장)은 자필 서명 — 서명 이미지 넣지 않음
@@ -1164,7 +1174,7 @@ function printSwaps(sel, all) {
       <table><thead><tr><th>당직 일자</th><th>변경 전 당직자</th><th>변경 후 당직자</th><th>서명</th></tr></thead>
         <tbody>${filled.map((x) => x ? `<tr><td>${dLong(x.date)}</td><td>${esc(spaced(nameOf(x.before)))}</td><td>${esc(spaced(nameOf(x.after)))}</td><td>${img(staffSign(x.r, x.after))}</td></tr>` : '<tr><td></td><td></td><td></td><td></td></tr>').join('')}</tbody></table>
       ${note && pi === pages.length - 1 ? `<div class="note">${esc(note)}</div>` : ''}
-      ${pi === pages.length - 1 ? `<div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name || '')}</strong><span>(서명)${img(x.sign)}</span></div>`).join('')}</div>` : `<div class="note" style="text-align:right">다음 장에 계속 (${pi + 1}/${pages.length})</div>`}
+      ${pi === pages.length - 1 ? `<div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name || '')}</strong><span>(서명)${img(x.sign)}</span>${x.app && x.app.length ? `<em class="appok">사전 앱 승인 ${x.app.length}건 포함: ${esc(x.app.map((r) => `${kd(r.give_date)} ${nameOf(r.requester_id)}`).join(', '))}</em>` : ''}</div>`).join('')}</div>` : `<div class="note" style="text-align:right">다음 장에 계속 (${pi + 1}/${pages.length})</div>`}
       <footer><img src="form-bottom.jpg" alt="">${cf.dept ? `<span>${esc(cf.dept)}</span>` : ''}</footer></article>`;
   }).join('')}`;
   const imgs = [...document.querySelectorAll('#print img')];
