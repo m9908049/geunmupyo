@@ -2277,6 +2277,13 @@ function wardChangeSubs(sc=state.schedule){
   return out;
 }
 // 모든 근무버전에서 휴가 대체 계산 (지금 열린 버전이 우선) — 다른 분기 날짜 휴가도 보이게
+// 모든 근무버전의 채혈 변동(휴가·근무변경) — 지금 열린 버전 우선
+function allWardDiffs(){
+  const out={},act=state.schedule;
+  (state.scheduleVersions||[]).map(v=>v.schedule).filter(sc=>sc&&sc!==act).forEach(sc=>Object.assign(out,wardDiff(sc)));
+  if(act)Object.assign(out,wardDiff(act));
+  return out;
+}
 function allWardSubstitutions(){
   const out={},act=state.schedule;
   (state.scheduleVersions||[]).map(v=>v.schedule).filter(sc=>sc&&sc!==act).forEach(sc=>Object.assign(out,wardSubstitutions(sc)));
@@ -2301,14 +2308,15 @@ function renderLeaves(){
     const info=(imp.length?imp.join('<br>'):'<span class="hint">채혈 영향 없음</span>')+(conf.length?`<div class="leave-conflict">⚠ 근무변경 필요: ${conf.join(', ')}</div>`:'');
     return `<tr data-leave-row="${i}"><td>${i+1}</td><td><select data-lv-field="name"><option value="">선택</option>${names.map(n=>`<option ${n===l.name?'selected':''}>${esc(n)}</option>`).join('')}</select></td><td><input type="date" data-lv-field="start" value="${esc(l.start||'')}"></td><td><input type="date" data-lv-field="end" value="${esc(l.end||'')}"></td><td><select data-lv-field="type">${LEAVE_TYPES.map(t=>`<option ${t===l.type?'selected':''}>${t}</option>`).join('')}</select></td><td><input data-lv-field="reason" value="${esc(l.reason||'')}"></td><td>${l.srvId?'<span class="pill green">앱</span>':'<span class="pill">PC</span>'}</td><td class="left" style="white-space:normal;min-width:220px">${info}</td><td><button class="btn small danger" data-lv="leave-delete">삭제</button></td></tr>`;
   }).join('');
-  const months=[...new Set([...monthKeys(),...Object.keys(subs).map(k=>k.slice(0,7))])].sort();let m=state.ui.leaveMonth||months[0];if(!months.includes(m))m=months[0];
-  const subRows=Object.keys(subs).filter(k=>!m||k.startsWith(m)).sort().map(k=>subs[k].map(s=>`<tr><td>${dateLabel(k)}</td><td>${esc(s.orig)}</td><td><strong>${esc(s.sub||'대체 없음(인원 조정)')}</strong></td></tr>`).join('')).join('');
+  const months=[...new Set([...monthKeys(),...Object.keys(allWardDiffs()).map(k=>k.slice(0,7))])].sort();let m=state.ui.leaveMonth||months[0];if(!months.includes(m))m=months[0];
+  const diffs=allWardDiffs();
+  const subRows=Object.keys(diffs).filter(k=>!m||k.startsWith(m)).sort().map(k=>diffs[k].map(s=>`<tr><td>${dateLabel(k)}</td><td>${s.cause==='leave'?esc(s.orig):''}</td><td>${s.cause==='change'?esc(s.orig):''}</td><td><strong>${esc(s.sub||'대체 없음(인원 조정)')}</strong></td></tr>`).join('')).join('');
   return viewHeader('휴가 등록','평일 휴가자는 근무(D)에서 빠지고, 병동채혈 순번상 다음 대기자가 자동으로 채혈 인원에 들어갑니다.',`<button class="btn" data-lv="leave-export">엑셀 내보내기</button><button class="btn primary" data-lv="leave-add">휴가 추가</button>`)+`
   <section class="card"><div class="notice">1. <strong>연차·오전반차·공가·병가·경조·기타</strong>는 평일 D가 비워지고 병동채혈 명단에서 빠집니다. <strong>오후반차</strong>는 오전 채혈이 가능하므로 D를 유지합니다.<br>2. 채혈 대체자는 <strong>순번상 다음 대기자</strong>이며, 그 사람이 야간·휴무·휴가 등으로 D가 아니면 <strong>그다음 대기자</strong>가 자동으로 들어갑니다.<br>3. 휴가일에 N1·N2·주말 근무가 있으면 ⚠로 표시됩니다. 그 근무는 [06 근무 변경]에서 대체자를 지정하세요.<br>4. <span class="pill green">앱</span> 항목은 폰 앱에서 등록되어 [12 앱·서버 연동]에서 가져온 휴가입니다.</div>
   ${sc?'':'<div class="notice warn" style="margin-top:10px">선택된 근무표가 없어 채혈 영향은 계산되지 않습니다. [07 근무표]에서 근무버전을 선택하세요.</div>'}
   <div class="table-wrap" style="margin-top:14px"><table class="data-table"><thead><tr><th style="width:44px">번호</th><th style="width:120px">이름</th><th style="width:132px">시작일</th><th style="width:132px">종료일</th><th style="width:100px">종류</th><th>사유</th><th style="width:56px">출처</th><th>채혈 대체 · 확인사항</th><th style="width:60px">삭제</th></tr></thead><tbody>${rows||'<tr><td colspan="9">등록된 휴가가 없습니다.</td></tr>'}</tbody></table></div></section>
   <section class="card"><div class="toolbar"><h2 style="margin:0">채혈 대체 현황</h2><div class="toolbar-right"><select data-ui="leaveMonth">${months.map(k=>`<option value="${k}" ${k===m?'selected':''}>${monthLabel(k)}</option>`).join('')}</select></div></div>
-  <div class="table-wrap"><table class="data-table"><thead><tr><th>일자</th><th>휴가자(원 채혈자)</th><th>대체 채혈자(다음 대기자)</th></tr></thead><tbody>${subRows||'<tr><td colspan="3">해당 월 채혈 대체가 없습니다.</td></tr>'}</tbody></table></div></section>`;
+  <div class="table-wrap"><table class="data-table"><thead><tr><th>일자</th><th>휴가자</th><th>근무변경자</th><th>대체 채혈자(다음 대기자)</th></tr></thead><tbody>${subRows||'<tr><td colspan="4">해당 월 채혈 대체가 없습니다.</td></tr>'}</tbody></table></div></section>`;
 }
 function exportLeaves(){
   const subs=state.schedule?wardSubstitutions(state.schedule):{};
