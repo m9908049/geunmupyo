@@ -1088,8 +1088,39 @@ async function aSettings() {
   };
 }
 
+// 직원별 알림 상태 (관리자)
+function alertStatusCard(st) {
+  if (!st) return '';
+  const m = new Map(st.map((x) => [x.staff_id, x]));
+  const res = (x) => {
+    if (!x.last_title) return '<span class="muted">알림 없음</span>';
+    if (!x.last_sent) return '<span class="muted">보내는 중</span>';
+    const r = String(x.last_result || '');
+    if (r.split('; ').includes('ok')) return '<span style="color:#1A6B4A">받음</span>';
+    if (r === 'no-subscription') return '<span style="color:#A32D2D">폰 없음</span>';
+    if (r.includes('expired')) return '<span style="color:#A32D2D">만료</span>';
+    return '<span style="color:#A32D2D">오류</span>';
+  };
+  const bad = (x) => !x || x.devices === 0 || x.blood_view === false;
+  const rows = S.staff.filter((s) => s.active).map((s) => ({ s, x: m.get(s.id) }))
+    .sort((a, b) => (bad(b.x) - bad(a.x)) || a.s.name.localeCompare(b.s.name, 'ko'));
+  const noDev = rows.filter((r) => !r.x || r.x.devices === 0).length;
+  const offBlood = rows.filter((r) => r.x && r.x.blood_view === false).length;
+  const t = (d) => { const z = new Date(d); return `${z.getMonth() + 1}/${z.getDate()} ${String(z.getHours()).padStart(2, '0')}:${String(z.getMinutes()).padStart(2, '0')}`; };
+  return `<div class="card"><h3>알림 상태</h3>
+    <p class="muted">알림 받을 폰 <b style="color:${noDev ? '#A32D2D' : 'inherit'}">미등록 ${noDev}명</b> · 병동채혈 끔 ${offBlood}명. 문제가 있는 사람이 위에 나옵니다.<br>
+    '폰 없음'·'만료'는 그 직원이 앱 [내 근무]에서 <b>[알림 켜기]</b>를 다시 눌러야 합니다. 병동채혈을 끈 사람은 채혈 알림이 가지 않습니다.</p>
+    <div style="overflow-x:auto"><table class="t"><tr><th>이름</th><th>알림 폰</th><th>병동채혈</th><th>마지막 알림</th><th>결과</th></tr>
+    ${rows.map(({ s, x }) => `<tr><td>${esc(s.name)}</td>
+      <td>${x && x.devices ? `${x.devices}대` : '<b style="color:#A32D2D">미등록</b>'}</td>
+      <td>${x && x.blood_view === false ? '<b style="color:#A32D2D">끔</b>' : '켬'}</td>
+      <td>${x && x.last_title ? `${esc(x.last_title)}<div class="muted">${t(x.last_at)}</div>` : '-'}</td>
+      <td>${x ? res(x) : '-'}</td></tr>`).join('')}
+    </table></div></div>`;
+}
 async function aStaff() {
   await loadBase();
+  const st = await rpc('admin_alert_status').catch(() => null);
   return {
     html: `<div class="card"><h3>직원 목록 (${S.staff.filter((s) => s.active).length}명)</h3>
     <p class="muted">직원 추가·이름·사용 여부·병동채혈 순서는 <b>근무표 작성 프로그램</b>의 직원명단·조편성에서 바꾸면 자동으로 연동됩니다. 여기서는 <b>권한</b>과 <b>PIN 초기화</b>만 합니다.<br><b>부팀장</b>: 소속 파트의 근무·휴가를 보는 직원 (승인 권한 없음) · <b>관리자(부팀장)</b>: 근무변경 1차 승인자</p>
@@ -1099,7 +1130,7 @@ async function aStaff() {
         <td><select data-role="${s.id}" ${s.id === S.me.id ? 'disabled' : ''}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${s.role === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
         <td>${s.active ? '사용' : '미사용'}</td>
         <td><button class="b sec sm" data-pin="${s.id}">PIN 초기화</button></td></tr>`).join('')}
-    </table></div></div>`,
+    </table></div></div>${alertStatusCard(st)}`,
     mount: (v) => {
       const upd = async (id, patch) => { try { await q(sb.from('staff').update(patch).eq('id', id)); await loadBase(); toast('저장했습니다'); } catch (err) { toast(errText(err)); } };
       $$('[data-role]', v).forEach((x) => x.onchange = () => upd(x.dataset.role, { role: x.value }));
