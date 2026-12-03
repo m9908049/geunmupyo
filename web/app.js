@@ -54,6 +54,8 @@ const isWeekend = (d) => [0, 6].includes(parse(d).getDay());
 const shiftHours = (s) => { const t = typeOf(s.shift_type); return Number((isWeekend(s.work_date) && t.weekend_hours != null ? t.weekend_hours : t.hours) || 0); };
 const ROLES = { staff: '직원', leader: '부팀장', writer: '근무표작성자', approver1: '관리자(부팀장)', approver2: '관리자(기사장)' };
 const isAdmin = () => !!S.me && ['writer', 'approver1', 'approver2'].includes(S.me.role);
+// 관리 기능(출력·채혈자 변경·직원 관리 등): 근무표작성자·관리자(부팀장). 관리자(기사장)는 승인만
+const isManager = () => !!S.me && ['writer', 'approver1'].includes(S.me.role);
 const hasRole = (r) => S.staff.some((x) => x.active && x.role === r);
 // 2차 승인 단계: 기사장이 있고 알림(푸시)을 켠 경우만
 const has2nd = () => hasRole('approver2') && S.a2On !== false;
@@ -148,6 +150,35 @@ function sigPad(canvas) {
 }
 const sigBlock = (id) => `<label>사인 (손가락으로 서명)</label><canvas class="sig" id="${id}"></canvas>
   <div class="row" style="justify-content:flex-end;margin-top:4px"><button class="b sec sm" type="button" data-clear="${id}">다시 쓰기</button></div>`;
+// 등록된 내 서명이 있으면 그 서명을 자동으로 붙이고, [다시 쓰기]를 눌러야 서명 칸이 나옴
+async function ensureMySign() {
+  if (S.mySign !== undefined) return;
+  try { S.mySign = (await rpc('get_my_sign')) || ''; } catch { S.mySign = ''; }
+}
+const autoSigBlock = (id) => `<label>사인</label>
+  <div id="${id}-saved"${S.mySign ? '' : ' style="display:none"'}><img class="sigimg" src="${S.mySign || ''}" alt="등록된 내 서명">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-top:4px"><span class="muted">등록된 내 서명이 붙습니다</span><button class="b sec sm" type="button" data-resign="${id}">다시 쓰기</button></div></div>
+  <div id="${id}-pad"${S.mySign ? ' style="display:none"' : ''}><canvas class="sig" id="${id}"></canvas>
+    <div class="row" style="justify-content:space-between;align-items:center;margin-top:4px">
+      <label style="display:flex;gap:6px;align-items:center;margin:0;font-size:13px"><input type="checkbox" id="${id}-keep" checked style="width:18px;height:18px;margin:0"> ${S.mySign ? '이 서명으로 내 서명 바꾸기' : '내 서명으로 등록 (다음부터 자동)'}</label>
+      <button class="b sec sm" type="button" data-clear="${id}">지우기</button></div></div>`;
+function mountAutoSig(root, id) {
+  let pad = null;
+  const open = () => { $(`#${id}-saved`, root).style.display = 'none'; $(`#${id}-pad`, root).style.display = ''; pad = sigPad($('#' + id, root)); };
+  if (!S.mySign) open();
+  const rs = $(`[data-resign="${id}"]`, root); if (rs) rs.onclick = open;
+  $(`[data-clear="${id}"]`, root).onclick = () => pad && pad.clear();
+  const drawn = () => pad && !pad.isEmpty();
+  return {
+    isEmpty: () => !drawn() && !S.mySign,
+    data: () => (drawn() ? pad.data() : S.mySign),
+    remember: async () => {
+      if (!drawn() || !$(`#${id}-keep`, root).checked) return;
+      const d = pad.data();
+      try { await rpc('set_my_approval_sign', { p_sign: d }); S.mySign = d; } catch { /* 서명 저장 실패는 신청에 영향 없음 */ }
+    },
+  };
+}
 function mountSig(root, id) {
   const pad = sigPad($('#' + id, root));
   $(`[data-clear="${id}"]`, root).onclick = () => pad.clear();
@@ -545,7 +576,7 @@ async function vAll() {
       <div style="margin-top:4px">${blood.map((x, k) => `${k + 1}.${bloodWho(x)}`).join(' ')}</div>
       ${pairs.length ? `<div class="chg" style="margin-top:6px">채혈 변동: ${pairs.join(' · ')}</div>` : ''}
       ${wait.length ? `<div class="muted" style="margin-top:4px">대기 순번: ${wait.map((x, k) => `${k + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''}
-      ${isAdmin() && d >= today() ? '<div class="row" style="margin-top:8px"><button class="b sec sm" id="bloodSub">채혈자 변경 (관리자)</button></div>' : ''}</div>` : ''}
+      ${isManager() && d >= today() ? '<div class="row" style="margin-top:8px"><button class="b sec sm" id="bloodSub">채혈자 변경 (관리자)</button></div>' : ''}</div>` : ''}
     ${lv.length ? `<div class="item"><span class="chip leave">휴가${!allLeaveView && myPart ? ` · ${esc(myPart)} 파트` : ''}</span> ${lv.map((l) => `${esc(nameOf(l.staff_id))}(${esc(leaveLabel(l.kind))})${allLeaveView && partOf(l.staff_id) ? `<span class="muted">·${esc(partOf(l.staff_id))}</span>` : ''}`).join(', ')}</div>` : ''}
   </div>`;
   return {
@@ -684,7 +715,7 @@ function swapRowHtml(x, btns) {
   const nm = (id) => id === S.me.id ? `<b>${esc(nameOf(id))}</b>` : esc(nameOf(id));
   return `<div class="day"><div class="d ${dayClass(x.date)}">${kd(x.date)}</div><div class="grow">
     <span class="chip" style="background:${typeOf(x.type).color}">${esc(x.type)}</span> ${nm(x.from)} → ${nm(x.to)}
-    <div class="row" style="margin-top:4px"><span class="badge s-${r.status}">${STATUS[r.status]}</span>${isAdmin() && r.printed_at && x.date === r.give_date ? `<span class="badge" data-unprint="${r.id}" title="누르면 출력 표시 해제" style="background:#E1F5EE;color:#0F6E56;cursor:pointer">출력됨 ${new Date(r.printed_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>` : ''}
+    <div class="row" style="margin-top:4px"><span class="badge s-${r.status}">${STATUS[r.status]}</span>${isManager() && r.printed_at && x.date === r.give_date ? `<span class="badge" data-unprint="${r.id}" title="누르면 출력 표시 해제" style="background:#E1F5EE;color:#0F6E56;cursor:pointer">출력됨 ${new Date(r.printed_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>` : ''}
       <span class="muted">${r.source ? esc(r.source) : new Date(r.created_at).toLocaleDateString('ko-KR') + ' 신청'}${r.reason && !/^맞교환|^근무변경/.test(r.reason) ? ' · ' + esc(r.reason) : ''}</span>
       <span class="grow"></span>${btns || ''}</div></div></div>`;
 }
@@ -696,12 +727,12 @@ async function vSwap() {
   const PENDING = ['pending_target', 'pending_admin', 'pending_admin2'];
   const cancelBtn = (x) => {
     if (x.date !== x.r.give_date) return '';
-    if (PENDING.includes(x.r.status) && (x.r.requester_id === S.me.id || isAdmin())) return `<button class="b sec sm" data-cancel="${x.r.id}">신청 취소</button>`;
+    if (PENDING.includes(x.r.status) && (x.r.requester_id === S.me.id || isManager())) return `<button class="b sec sm" data-cancel="${x.r.id}">신청 취소</button>`;
     if (x.r.status === 'approved' && x.r.cancel_req_at) {
       const mine = x.r.cancel_req_by === S.me.id;
       return `<span class="badge" style="background:#FAEEDA;color:#854F0B">취소 요청 중</span>${mine ? ` <button class="b sec sm" data-withdraw="${x.r.id}">요청 철회</button>` : ''}`;
     }
-    if (x.r.status === 'approved' && !isAdmin()) {
+    if (x.r.status === 'approved' && !isManager()) {
       return !x.r.source && [x.r.requester_id, x.r.target_id].includes(S.me.id) ? `<button class="b sec sm" data-cxreq="${x.r.id}">변경 취소 요청</button>` : '';
     }
     if (x.r.status === 'approved' && canDecideCancel()) {
@@ -712,17 +743,17 @@ async function vSwap() {
     return '';
   };
   const printable = (r) => !['canceled', 'rejected_target', 'rejected_admin'].includes(r.status);
-  const printBtn = (x) => isAdmin() && x.date === x.r.give_date && printable(x.r)
+  const printBtn = (x) => isManager() && x.date === x.r.give_date && printable(x.r)
     ? `<label style="display:inline-flex;gap:4px;align-items:center;margin:0 6px 0 0;font-size:13px"><input type="checkbox" data-pick="${x.r.id}" style="width:auto;margin:0"> 선택</label><button class="b sec sm" data-print="${x.r.id}">출력</button>` : '';
-  const pickBar = (scope, n) => isAdmin() && n ? `<div class="row" style="margin:4px 0 8px;flex-wrap:wrap;gap:6px"><button class="b sec sm" data-pickall="${scope}">승인된 건 모두 선택</button><button class="b sec sm" data-pickclear>선택 해제</button><span class="grow"></span><button class="b sm" data-printsel>선택한 신청서 출력 (<span class="pickn">0</span>)</button></div>` : '';
+  const pickBar = (scope, n) => isManager() && n ? `<div class="row" style="margin:4px 0 8px;flex-wrap:wrap;gap:6px"><button class="b sec sm" data-pickall="${scope}">승인된 건 모두 선택</button><button class="b sec sm" data-pickclear>선택 해제</button><span class="grow"></span><button class="b sm" data-printsel>선택한 신청서 출력 (<span class="pickn">0</span>)</button></div>` : '';
   const myRows = swapRows(list.filter((r) => r.requester_id === S.me.id || r.target_id === S.me.id), (x) => x.r.status !== 'pending_target' || x.r.target_id !== S.me.id);
   let adminCard = '';
-  if (isAdmin()) {
+  if (isManager()) {
     const [mf, mt] = monthRange(S.month);
     const rows = swapRows(list, (x) => x.date >= mf && x.date <= mt);
     const monthOk = [...new Set(rows.filter((x) => x.r.status === 'approved').map((x) => x.r.id))];
     adminCard = `<div class="card" data-scope="month">${monthBar('sm')}<h3>이 달 근무변경 (${rows.length}건)</h3>
-      ${monthOk.length ? `<button class="b full" data-printmonth="${monthOk.join(',')}" style="margin:2px 0 8px">이 달 승인 건 한 번에 출력 (${monthOk.length}건) — 부팀장·기사장 자필 서명용</button>` : ''}
+      ${monthOk.length ? `<button class="b full" data-printmonth="${monthOk.join(',')}" style="margin:2px 0 8px">이 달 승인 건 한 번에 출력 (${monthOk.length}건) — 결재용</button>` : ''}
       ${pickBar('month', rows.some((x) => printable(x.r)))}
       ${rows.length ? rows.map((x) => swapRowHtml(x, printBtn(x) + ' ' + cancelBtn(x) + (canApprove(x.r) && x.date === x.r.give_date ? ' <a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : ''))).join('') : '<p class="muted">이 달 근무변경이 없습니다.</p>'}</div>`;
   }
@@ -732,7 +763,7 @@ async function vSwap() {
     ${adminCard}
     <div class="card" data-scope="mine"><h3>내 근무변경 (날짜순)</h3>${pickBar('mine', myRows.some((x) => printable(x.r)))}${myRows.length ? myRows.map((x) => swapRowHtml(x, cancelBtn(x) + ' ' + printBtn(x))).join('') : '<p class="muted">근무변경 내역이 없습니다.</p>'}</div>`,
     mount: (v) => {
-      if (isAdmin()) bindMonthBar(v, 'sm');
+      if (isManager()) bindMonthBar(v, 'sm');
       $$('[data-printmonth]', v).forEach((b) => b.onclick = () => { const ids = new Set(b.dataset.printmonth.split(',').map(Number)); printSwaps(list.filter((r) => ids.has(r.id)), list); });
       $$('[data-print]', v).forEach((b) => b.onclick = () => printSwaps([list.find((r) => r.id === Number(b.dataset.print))], list));
       // 선택 출력: 같은 건이 두 목록에 있어도 함께 체크됨
@@ -787,6 +818,7 @@ async function newSwapSheet() {
   if (!mineShifts) return;
   if (!mineShifts.length) return toast('변경할 수 있는 예정 근무가 없습니다');
   const others = S.staff.filter((s) => s.active && s.id !== S.me.id);
+  await ensureMySign();
   openSheet(`<h3>근무변경 신청</h3><form id="sf">
     <label>내 근무 (넘길 근무)</label>
     <select id="give" required>${mineShifts.map((s) => `<option value="${s.id}">${kd(s.work_date)} ${esc(s.shift_type)}</option>`).join('')}</select>
@@ -796,10 +828,10 @@ async function newSwapSheet() {
     <select id="take"><option value="">맞교환 없음 (근무만 넘김)</option></select>
     <label>당직 변경 사유 (필수)</label><select id="rsnPick"><option value="">저장된 사유 불러오기</option>${REASON_PRESETS.map((x) => `<option>${esc(x)}</option>`).join('')}</select>
     <textarea id="rsn" maxlength="300" rows="2" style="margin-top:6px"></textarea>
-    ${sigBlock('sg1')}
+    ${autoSigBlock('sg1')}
     <button class="b full">신청하기</button><button class="b sec full" type="button" data-close>닫기</button></form>`,
   (el) => {
-    const pad = mountSig(el, 'sg1');
+    const pad = mountAutoSig(el, 'sg1');
     $('#rsnPick', el).onchange = (e) => { if (e.target.value) $('#rsn', el).value = e.target.value; };
     $('#tgt', el).onchange = async (e) => {
       const sel = $('#take', el); sel.innerHTML = '<option value="">맞교환 없음 (근무만 넘김)</option>';
@@ -818,27 +850,29 @@ async function newSwapSheet() {
           p_give_shift: Number($('#give', el).value), p_target: $('#tgt', el).value,
           p_take_shift: $('#take', el).value ? Number($('#take', el).value) : null, p_reason: $('#rsn', el).value, p_sign: pad.data(),
         });
+        await pad.remember();
         ping(); closeSheet(); toast('신청했습니다. 상대방에게 알림이 갔습니다'); render();
       } catch (err) { toast(errText(err)); busy(btn, false); }
     };
   });
 }
 
-function signSheet(r) {
+async function signSheet(r) {
   if (!r) return;
+  await ensureMySign();
   openSheet(`<h3>근무변경 확인</h3>
     <div class="card">${swapLine(r)}${r.reason ? `<div class="muted" style="margin-top:6px">사유: ${esc(r.reason)}</div>` : ''}
       <div class="muted" style="margin-top:8px">신청자 사인</div><img class="sigimg" src="${r.requester_sign}" alt="신청자 사인"></div>
-    <p class="muted">동의하면 아래에 사인하고 [동의·사인]을 누르세요. 관리자가 승인하면 근무표에 반영됩니다.</p>
-    ${sigBlock('sg2')}
+    <p class="muted">동의하면 [동의·사인]을 누르세요. 관리자가 승인하면 근무표에 반영됩니다.</p>
+    ${autoSigBlock('sg2')}
     <div class="row" style="margin-top:10px"><button class="b ok grow" id="acc">동의·사인</button><button class="b bad grow" id="rej">거절</button></div>
     <button class="b sec full" data-close>닫기</button>`,
   (el) => {
-    const pad = mountSig(el, 'sg2');
+    const pad = mountAutoSig(el, 'sg2');
     $('#acc', el).onclick = async (e) => {
       if (pad.isEmpty()) return toast('사인을 해주세요');
       busy(e.target, true);
-      try { await rpc('sign_swap', { p_id: r.id, p_accept: true, p_sign: pad.data() }); ping(); closeSheet(); toast('사인했습니다. 관리자 승인 대기 중입니다'); refreshCounts(); render(); }
+      try { await rpc('sign_swap', { p_id: r.id, p_accept: true, p_sign: pad.data() }); await pad.remember(); ping(); closeSheet(); toast('사인했습니다. 관리자 승인 대기 중입니다'); refreshCounts(); render(); }
       catch (err) { toast(errText(err)); busy(e.target, false); }
     };
     $('#rej', el).onclick = async (e) => {
@@ -858,36 +892,39 @@ function bloodViewCard() {
     <label style="display:flex;gap:10px;align-items:center;font-size:15px"><input type="checkbox" id="myBlood" style="width:22px;height:22px;margin:0" ${mine ? 'checked' : ''}> 병동채혈 근무·변동·알림 보기</label>
     <p class="muted">끄면 <b>내 화면</b>에서 병동채혈 근무·대기 순번·채혈 변동이 보이지 않고, 병동채혈 알림도 오지 않습니다. 다른 사람에게는 영향이 없습니다.${S.bloodGlobal ? '' : '<br><b>지금은 관리자가 병동채혈 기능 전체를 꺼 두었습니다.</b>'}</p></div>`;
 }
-// 부팀장·기사장: 결재 서명 한 번 등록 → 신청서 결재란에 자동
+// 내 서명: 모든 직원이 한 번 등록 → 근무변경 신청·동의에 자동, 관리자는 신청서 결재란에도 사용
 const isApprover = () => S.me && ['approver1', 'approver2', 'writer'].includes(S.me.role);
-function apprSignCard() {
-  if (!isApprover()) return '';
-  return `<div class="card" id="apprSignCard"><h3>결재 서명 등록</h3>
-    <p class="muted">한 번 등록하면 당직변경신청서를 출력할 때 결재란(${S.me.role === 'approver2' ? '기사장' : '부팀장'})에 이 서명이 들어갑니다. 승인은 [승인] 버튼만 누르면 됩니다.</p>
-    <div id="apprSignNow" class="muted">불러오는 중…</div>
-    ${sigBlock('apprSig')}
-    <div class="row" style="margin-top:8px"><button class="b" id="apprSignSave">서명 등록</button><button class="b sec" id="apprSignDel">등록 서명 삭제</button></div></div>`;
+function mySignCard() {
+  return `<div class="card" id="mySignCard"><h3>내 서명 등록</h3>
+    <p class="muted">한 번 등록하면 근무변경을 신청하거나 동의할 때 이 서명이 자동으로 붙습니다.${isApprover() ? ` 당직변경신청서 결재란(${S.me.role === 'approver2' ? '기사장' : '부팀장'})에도 이 서명이 들어갑니다.` : ''}</p>
+    <div id="mySignNow" class="muted">불러오는 중…</div>
+    <div id="mySignPad" style="display:none">${sigBlock('mySig')}</div>
+    <div class="row" style="margin-top:8px"><button class="b" id="mySignNew">서명 새로 쓰기</button><button class="b" id="mySignSave" style="display:none">이 서명으로 등록</button><button class="b sec" id="mySignDel">등록 서명 삭제</button></div></div>`;
 }
-function bindApprSign(v) {
-  if (!isApprover() || !$('#apprSig', v)) return;
-  const pad = mountSig(v, 'apprSig');
+function bindMySign(v) {
+  if (!$('#mySignCard', v)) return;
+  let pad = null;
   const show = async () => {
-    try {
-      const r = (await rpc('get_approval_signs')) || [];
-      const m = r.find((x) => x.staff_id === S.me.id);
-      $('#apprSignNow', v).innerHTML = m ? `현재 등록된 서명:<br><img src="${m.sign}" alt="서명" style="height:56px;background:#fff;border:1px solid #ddd;border-radius:6px;margin-top:4px">` : '등록된 서명이 없습니다. 아래에 서명하고 [서명 등록]을 누르세요.';
-    } catch (e) { $('#apprSignNow', v).textContent = errText(e); }
+    S.mySign = undefined; await ensureMySign();
+    $('#mySignNow', v).innerHTML = S.mySign ? `현재 등록된 서명:<br><img src="${S.mySign}" alt="내 서명" style="height:56px;background:#fff;border:1px solid #ddd;border-radius:6px;margin-top:4px">` : '등록된 서명이 없습니다. [서명 새로 쓰기]를 눌러 등록하세요.';
+    $('#mySignDel', v).style.display = S.mySign ? '' : 'none';
   };
   show();
-  $('#apprSignSave', v).onclick = async (e) => {
-    if (pad.isEmpty && pad.isEmpty()) { toast('서명을 해 주세요'); return; }
+  $('#mySignNew', v).onclick = () => {
+    $('#mySignPad', v).style.display = ''; $('#mySignNew', v).style.display = 'none'; $('#mySignSave', v).style.display = '';
+    if (!pad) pad = mountSig(v, 'mySig');
+  };
+  $('#mySignSave', v).onclick = async (e) => {
+    if (!pad || pad.isEmpty()) { toast('서명을 해 주세요'); return; }
     busy(e.target, true);
-    try { await rpc('set_my_approval_sign', { p_sign: pad.data() }); pad.clear(); toast('결재 서명을 등록했습니다'); show(); }
-    catch (err) { toast(errText(err)); }
+    try {
+      await rpc('set_my_approval_sign', { p_sign: pad.data() }); pad.clear(); toast('내 서명을 등록했습니다');
+      $('#mySignPad', v).style.display = 'none'; $('#mySignNew', v).style.display = ''; $('#mySignSave', v).style.display = 'none'; show();
+    } catch (err) { toast(errText(err)); }
     busy(e.target, false);
   };
-  $('#apprSignDel', v).onclick = async (e) => {
-    if (!confirm('등록된 결재 서명을 삭제할까요? (출력 시 결재란이 빈칸이 됩니다)')) return;
+  $('#mySignDel', v).onclick = async () => {
+    if (!confirm('등록된 서명을 삭제할까요? (다음 근무변경부터 직접 서명해야 합니다)')) return;
     try { await rpc('set_my_approval_sign', { p_sign: null }); toast('삭제했습니다'); show(); } catch (err) { toast(errText(err)); }
   };
 }
@@ -900,16 +937,18 @@ function bindBloodView(v) {
 }
 
 async function vAdmin() {
-  if (!isAdmin()) { await loadBase(); return { html: bloodViewCard(), mount: bindBloodView }; }
-  if (!['pending', 'staff', 'types', 'settings'].includes(S.adminTab)) S.adminTab = 'pending';
-  const tabs = [['pending', '승인'], ['staff', '직원·권한'], ['types', '근무유형'], ['settings', '설정·알림 테스트']];
-  const head = `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div class="grow"><b>근무표 작성 프로그램</b><div class="muted">근무 생성·변경·휴가·결재문서·당직근태. 저장하면 앱과 캘린더에 바로 반영됩니다. (PC 권장)</div></div>
-      <a class="b" style="text-decoration:none" href="admin/" target="_blank" rel="noopener">프로그램 열기</a></div>
+  if (!isAdmin()) { await loadBase(); return { html: mySignCard() + bloodViewCard(), mount: (v) => { bindMySign(v); bindBloodView(v); } }; }
+  // 관리자(기사장): 승인만, 나머지는 직원과 같음
+  const onlyApprove = !isManager();
+  const tabs = onlyApprove ? [['pending', '승인']] : [['pending', '승인'], ['staff', '직원·권한'], ['types', '근무유형'], ['settings', '설정·알림 테스트']];
+  if (!tabs.some(([k]) => k === S.adminTab)) S.adminTab = 'pending';
+  const head = (onlyApprove ? '' : `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div class="grow"><b>근무표 작성 프로그램</b><div class="muted">근무 생성·변경·휴가·결재문서·당직근태. 저장하면 앱과 캘린더에 바로 반영됩니다. (PC 권장)</div></div>
+      <a class="b" style="text-decoration:none" href="admin/" target="_blank" rel="noopener">프로그램 열기</a></div>`) + `
     <div class="row" style="margin-bottom:10px">${tabs.map(([k, l]) => `<button class="b sm ${S.adminTab === k ? '' : 'sec'}" data-at="${k}">${l}${k === 'pending' && S.counts.admin ? ` (${S.counts.admin})` : ''}</button>`).join('')}</div>`;
   const body = await ({ pending: aPending, staff: aStaff, types: aTypes, settings: aSettings }[S.adminTab])();
   return {
-    html: head + body.html + (S.adminTab === 'pending' ? apprSignCard() : '') + (S.adminTab === 'settings' ? bloodViewCard() : ''),
-    mount: (v) => { $$('[data-at]', v).forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; render(); }); body.mount && body.mount(v); bindBloodView(v); bindApprSign(v); },
+    html: head + body.html + (S.adminTab === 'pending' ? mySignCard() : '') + (S.adminTab === 'settings' || onlyApprove ? bloodViewCard() : ''),
+    mount: (v) => { $$('[data-at]', v).forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; render(); }); body.mount && body.mount(v); bindBloodView(v); bindMySign(v); },
   };
 }
 
@@ -925,11 +964,11 @@ async function aPending() {
   const item = (r, btns) => `<div class="item"><div>${swapLine(r)}</div><span class="badge s-${r.status}">${STATUS[r.status]}</span>
     ${r.approve1_by ? `<span class="muted"> 1차 승인: ${esc(nameOf(r.approve1_by))}</span>` : ''}
     ${r.reason ? `<div class="muted">사유: ${esc(r.reason)}</div>` : ''}${signs(r)}
-    <div class="row"><button class="b sec sm" data-print="${r.id}">신청서 출력</button><span class="grow"></span>${btns || ''}</div></div>`;
+    <div class="row">${isManager() ? `<button class="b sec sm" data-print="${r.id}">신청서 출력</button>` : ''}<span class="grow"></span>${btns || ''}</div></div>`;
   return {
     html: `<div class="card"><h3>내가 승인할 근무변경 (${mine.length})</h3>${roleNote}
       ${mine.length ? mine.map((r) => item(r, `<button class="b ok sm" data-ok="${r.id}">${r.status === 'pending_admin2' || !has2nd() ? '최종 승인' : '1차 승인'}</button><button class="b bad sm" data-no="${r.id}">반려</button>`)).join('') : '<p class="muted">없습니다.</p>'}</div>
-      <div class="card" style="${cxReq.length ? 'border-color:#EF9F27' : ''}"><h3>근무변경 취소 요청 (${cxReq.length})</h3>
+      ${isManager() ? `      <div class="card" style="${cxReq.length ? 'border-color:#EF9F27' : ''}"><h3>근무변경 취소 요청 (${cxReq.length})</h3>
       ${cxReq.length ? cxReq.map((r) => `<div class="item"><div>${swapLine(r)}</div>
         <div class="muted">요청: ${esc(nameOf(r.cancel_req_by))} · ${new Date(r.cancel_req_at).toLocaleDateString('ko-KR')} · 사유: ${esc(r.cancel_req_reason || '')}</div>
         ${canDecideCancel() ? `<div class="row" style="margin-top:6px"><span class="grow"></span><button class="b ok sm" data-cxok="${r.id}">취소 승인</button><button class="b bad sm" data-cxno="${r.id}">반려</button></div>` : '<p class="muted">관리자(부팀장)가 처리합니다.</p>'}</div>`).join('') : '<p class="muted">없음</p>'}</div>
@@ -937,7 +976,7 @@ async function aPending() {
       <div class="card"><h3>상대방 사인 대기 (${wait.length})</h3>
       ${wait.length ? wait.map((r) => `<div class="item">${swapLine(r)} <button class="b sec sm" data-cx="${r.id}">대신 취소</button></div>`).join('') : '<p class="muted">없음</p>'}</div>
       <div class="card"><h3>승인 구조</h3><p class="muted">1차 승인: 관리자(부팀장) ${S.staff.filter((x) => x.active && x.role === 'approver1').map((x) => esc(x.name)).join(', ') || '— 없음(근무표작성자가 대신 승인)'}<br>
-      2차 승인: 관리자(기사장) ${S.staff.filter((x) => x.active && x.role === 'approver2').map((x) => esc(x.name)).join(', ') || '— 없음 (1차 승인이 최종 승인, 신청서 2차 칸은 비움)'}</p></div>`,
+      2차 승인: 관리자(기사장) ${S.staff.filter((x) => x.active && x.role === 'approver2').map((x) => esc(x.name)).join(', ') || '— 없음 (1차 승인이 최종 승인, 신청서 2차 칸은 비움)'}</p></div>` : ''}`,
     mount: (v) => {
       $$('[data-print]', v).forEach((b) => b.onclick = () => printSwaps([list.find((r) => r.id === Number(b.dataset.print))], list));
       $$('[data-cxok]', v).forEach((b) => b.onclick = async () => {
@@ -1267,7 +1306,7 @@ function printSwaps(sel, all, signs) {
         window.removeEventListener('afterprint', after);
         if (fired) return; fired = true;
         setTimeout(async () => {
-          if (!isAdmin() || !confirm('출력이 완료되었나요?\n완료됐으면 [확인]을 눌러 「출력됨」으로 표시합니다.')) return;
+          if (!isManager() || !confirm('출력이 완료되었나요?\n완료됐으면 [확인]을 눌러 「출력됨」으로 표시합니다.')) return;
           try { await rpc('mark_swaps_printed', { p_ids: sel.map((r) => r.id), p_done: true }); toast('출력됨으로 표시했습니다'); render(); } catch (e) { toast(errText(e)); }
         }, 300);
       };
