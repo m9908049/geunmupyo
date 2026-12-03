@@ -1038,10 +1038,8 @@ function approveSheet(r) {
 }
 
 async function aSettings() {
-  const st = (await rpc('push_status').catch(() => [])) || [];
-  const byId = new Map(st.map((x) => [x.staff_id, x]));
+  const ast = await rpc('admin_alert_status').catch(() => null);
   const active = S.staff.filter((x) => x.active);
-  const on = active.filter((x) => (byId.get(x.id) || {}).devices > 0).length;
   return {
     html: `<div class="card"><h3>병동채혈 (전체 직원)</h3>
       <label style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" id="bloodOn" style="width:auto" ${S.bloodGlobal ? 'checked' : ''}> <b>병동채혈 사용</b></label>
@@ -1055,13 +1053,9 @@ async function aSettings() {
           + f('form_chief_role', '3번째 결재자 직함', cf.chiefRole) + f('form_chief_name', '3번째 결재자 이름', cf.chiefName); })()}
       <div class="row" style="margin-top:8px"><button class="b" id="formSave">신청서 설정 저장</button></div></div>
     <div class="card"><h3>알림 테스트</h3>
-      <p class="muted">알림을 켠 직원 ${on}명 / 전체 ${active.length}명</p>
       <div class="row"><button class="b" id="tpAll">전체에게 테스트 알림 보내기</button></div>
       <div class="row" style="margin-top:8px"><select id="tpOne" class="grow">${active.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="b sec" id="tpGo">이 사람에게 보내기</button></div>
-      <div style="overflow-x:auto;margin-top:10px"><table class="t"><tr><th>이름</th><th>알림</th><th>마지막 발송 결과</th></tr>
-      ${active.map((x) => { const p = byId.get(x.id) || {}; return `<tr><td>${esc(x.name)}</td><td>${p.devices ? `<span class="badge s-approved">켜짐 ${p.devices}대</span>` : '<span class="badge s-canceled">안 켬</span>'}</td>
-        <td class="muted">${p.last_at ? `${new Date(p.last_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${esc(p.last_result === 'no-subscription' ? '알림 안 켬' : (p.last_result || '').replace(/ok/g, '성공'))}` : '-'}</td></tr>`; }).join('')}
-      </table></div><p class="muted">"안 켬"인 직원은 앱 [내 근무] 탭에서 [알림 켜기]를 해야 받을 수 있습니다.</p></div>`,
+      ${alertStatusCard(ast)}</div>`,
     mount: (v) => {
       $('#bloodOn', v).onchange = async (e) => {
         const val = e.target.checked;
@@ -1107,7 +1101,7 @@ function alertStatusCard(st) {
   const noDev = rows.filter((r) => !r.x || r.x.devices === 0).length;
   const offBlood = rows.filter((r) => r.x && r.x.blood_view === false).length;
   const t = (d) => { const z = new Date(d); return `${z.getMonth() + 1}/${z.getDate()} ${String(z.getHours()).padStart(2, '0')}:${String(z.getMinutes()).padStart(2, '0')}`; };
-  return `<div class="card"><h3>알림 상태</h3>
+  return `<h4 style="margin:14px 0 4px">직원별 알림 상태</h4>
     <p class="muted">알림 받을 폰 <b style="color:${noDev ? '#A32D2D' : 'inherit'}">미등록 ${noDev}명</b> · 병동채혈 끔 ${offBlood}명. 문제가 있는 사람이 위에 나옵니다.<br>
     '폰 없음'·'만료'는 그 직원이 앱 [내 근무]에서 <b>[알림 켜기]</b>를 다시 눌러야 합니다. 병동채혈을 끈 사람은 채혈 알림이 가지 않습니다.</p>
     <div style="overflow-x:auto"><table class="t"><tr><th>이름</th><th>알림 폰</th><th>병동채혈</th><th>마지막 알림</th><th>결과</th></tr>
@@ -1116,11 +1110,10 @@ function alertStatusCard(st) {
       <td>${x && x.blood_view === false ? '<b style="color:#A32D2D">끔</b>' : '켬'}</td>
       <td>${x && x.last_title ? `${esc(x.last_title)}<div class="muted">${t(x.last_at)}</div>` : '-'}</td>
       <td>${x ? res(x) : '-'}</td></tr>`).join('')}
-    </table></div></div>`;
+    </table></div>`;
 }
 async function aStaff() {
   await loadBase();
-  const st = await rpc('admin_alert_status').catch(() => null);
   return {
     html: `<div class="card"><h3>직원 목록 (${S.staff.filter((s) => s.active).length}명)</h3>
     <p class="muted">직원 추가·이름·사용 여부·병동채혈 순서는 <b>근무표 작성 프로그램</b>의 직원명단·조편성에서 바꾸면 자동으로 연동됩니다. 여기서는 <b>권한</b>과 <b>PIN 초기화</b>만 합니다.<br><b>부팀장</b>: 소속 파트의 근무·휴가를 보는 직원 (승인 권한 없음) · <b>관리자(부팀장)</b>: 근무변경 1차 승인자</p>
@@ -1130,7 +1123,7 @@ async function aStaff() {
         <td><select data-role="${s.id}" ${s.id === S.me.id ? 'disabled' : ''}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${s.role === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
         <td>${s.active ? '사용' : '미사용'}</td>
         <td><button class="b sec sm" data-pin="${s.id}">PIN 초기화</button></td></tr>`).join('')}
-    </table></div></div>${alertStatusCard(st)}`,
+    </table></div></div>`,
     mount: (v) => {
       const upd = async (id, patch) => { try { await q(sb.from('staff').update(patch).eq('id', id)); await loadBase(); toast('저장했습니다'); } catch (err) { toast(errText(err)); } };
       $$('[data-role]', v).forEach((x) => x.onchange = () => upd(x.dataset.role, { role: x.value }));
