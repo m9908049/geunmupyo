@@ -633,11 +633,11 @@ async function vLeave() {
   ]);
   return {
     html: `<div class="card"><h3>휴가 등록</h3><form id="lvf">
-      <div class="row" style="gap:8px"><div class="grow"><label>시작일</label><input type="date" id="ld" required min="${today()}" value="${today()}"></div>
-        <div class="grow"><label>종료일</label><input type="date" id="ld2" required min="${today()}" value="${today()}"></div></div>
+      <div class="row" style="gap:8px"><div class="grow"><label>시작일</label><input type="date" id="ld" required min="${today()}"></div>
+        <div class="grow"><label>종료일</label><input type="date" id="ld2" required min="${today()}"></div></div>
       <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="lskip" checked style="width:auto;margin:0"> 주말·공휴일 제외</label>
       <p class="muted" id="lcount" style="margin:4px 0 0"></p>
-      <label>종류</label><select id="lk">${LEAVE_KINDS.map((k) => `<option value="${k}">${leaveLabel(k)}</option>`).join('')}</select>
+      <label>종류</label><select id="lk" required><option value="">선택하세요</option>${LEAVE_KINDS.map((k) => `<option value="${k}">${leaveLabel(k)}</option>`).join('')}</select>
       <label>메모 (선택)</label><input id="ln" maxlength="100">
       <p class="muted">${S.bloodOn ? '병동채혈 날에 휴가를 넣으면 다음 순번 대기자에게 자동으로 대체 알림이 갑니다 (오후반차는 오전 채혈을 하므로 대체 없음). ' : ''}야간·주말 근무일은 근무변경을 먼저 신청하세요.</p>
       <button class="b full" style="margin-top:8px">휴가 등록</button></form></div>
@@ -653,6 +653,9 @@ async function vLeave() {
       bindMonthBar(v, 'lm');
       $('#lvf', v).onsubmit = async (e) => {
         e.preventDefault();
+        if (!$('#ld', v).value) return toast('시작일을 선택하세요');
+        if (!$('#ld2', v).value) return toast('종료일을 선택하세요');
+        if (!$('#lk', v).value) return toast('휴가 종류를 선택하세요');
         const dates = await leaveDates();
         if (!dates.length) return toast('등록할 날짜가 없습니다. 기간을 확인하세요');
         if (dates.length > 31) return toast('한 번에 31일까지 등록할 수 있습니다');
@@ -814,18 +817,19 @@ async function vSwap() {
 }
 
 async function newSwapSheet() {
-  const mineShifts = await getShifts(today(), addDays(today(), 120), S.me.id).catch((e) => { toast(errText(e)); return null; });
+  const notBlood = (x) => !typeOf(x.shift_type).is_blood; // 병동채혈은 근무변경 대상 아님
+  const mineShifts = await getShifts(today(), addDays(today(), 120), S.me.id).then((a) => a.filter(notBlood)).catch((e) => { toast(errText(e)); return null; });
   if (!mineShifts) return;
   if (!mineShifts.length) return toast('변경할 수 있는 예정 근무가 없습니다');
   const others = S.staff.filter((s) => s.active && s.id !== S.me.id);
   await ensureMySign();
   openSheet(`<h3>근무변경 신청</h3><form id="sf">
     <label>내 근무 (넘길 근무)</label>
-    <select id="give" required>${mineShifts.map((s) => `<option value="${s.id}">${kd(s.work_date)} ${esc(s.shift_type)}</option>`).join('')}</select>
+    <select id="give" required><option value="">선택하세요</option>${mineShifts.map((s) => `<option value="${s.id}">${kd(s.work_date)} ${esc(s.shift_type)}</option>`).join('')}</select>
     <label>상대방</label>
     <select id="tgt" required><option value="">선택하세요</option>${others.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
     <label>맞교환 (상대방 근무를 내가 대신 할 때)</label>
-    <select id="take"><option value="">맞교환 없음 (근무만 넘김)</option></select>
+    <select id="take" required><option value="">상대방을 먼저 선택하세요</option></select>
     <label>당직 변경 사유 (필수)</label><select id="rsnPick"><option value="">저장된 사유 불러오기</option>${REASON_PRESETS.map((x) => `<option>${esc(x)}</option>`).join('')}</select>
     <textarea id="rsn" maxlength="300" rows="2" style="margin-top:6px"></textarea>
     ${autoSigBlock('sg1')}
@@ -834,21 +838,23 @@ async function newSwapSheet() {
     const pad = mountAutoSig(el, 'sg1');
     $('#rsnPick', el).onchange = (e) => { if (e.target.value) $('#rsn', el).value = e.target.value; };
     $('#tgt', el).onchange = async (e) => {
-      const sel = $('#take', el); sel.innerHTML = '<option value="">맞교환 없음 (근무만 넘김)</option>';
+      const sel = $('#take', el); sel.innerHTML = '<option value="">상대방을 먼저 선택하세요</option>';
       if (!e.target.value) return;
-      const ts = await getShifts(today(), addDays(today(), 120), e.target.value).catch(() => []);
-      sel.innerHTML += ts.map((s) => `<option value="${s.id}">${kd(s.work_date)} ${esc(s.shift_type)}</option>`).join('');
+      const ts = (await getShifts(today(), addDays(today(), 120), e.target.value).catch(() => [])).filter(notBlood);
+      sel.innerHTML = '<option value="">선택하세요</option><option value="none">맞교환 없음 (근무만 넘김)</option>' + ts.map((s) => `<option value="${s.id}">${kd(s.work_date)} ${esc(s.shift_type)}</option>`).join('');
     };
     $('#sf', el).onsubmit = async (e) => {
       e.preventDefault();
+      if (!$('#give', el).value) return toast('넘길 내 근무를 선택하세요');
       if (!$('#tgt', el).value) return toast('상대방을 선택하세요');
+      if (!$('#take', el).value) return toast('맞교환 여부를 선택하세요');
       if (!$('#rsn', el).value.trim()) { $('#rsn', el).focus(); return toast('당직 변경 사유를 입력하세요'); }
       if (pad.isEmpty()) return toast('사인을 해주세요');
       const btn = $('#sf button.b:not(.sec)', el); busy(btn, true);
       try {
         await rpc('request_swap', {
           p_give_shift: Number($('#give', el).value), p_target: $('#tgt', el).value,
-          p_take_shift: $('#take', el).value ? Number($('#take', el).value) : null, p_reason: $('#rsn', el).value, p_sign: pad.data(),
+          p_take_shift: $('#take', el).value && $('#take', el).value !== 'none' ? Number($('#take', el).value) : null, p_reason: $('#rsn', el).value, p_sign: pad.data(),
         });
         await pad.remember();
         ping(); closeSheet(); toast('신청했습니다. 상대방에게 알림이 갔습니다'); render();
