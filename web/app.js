@@ -947,7 +947,7 @@ async function vAdmin() {
     <div class="row" style="margin-bottom:10px">${tabs.map(([k, l]) => `<button class="b sm ${S.adminTab === k ? '' : 'sec'}" data-at="${k}">${l}${k === 'pending' && S.counts.admin ? ` (${S.counts.admin})` : ''}</button>`).join('')}</div>`;
   const body = await ({ pending: aPending, staff: aStaff, types: aTypes, settings: aSettings }[S.adminTab])();
   return {
-    html: head + body.html + (S.adminTab === 'pending' ? mySignCard() : '') + (S.adminTab === 'settings' || onlyApprove ? bloodViewCard() : ''),
+    html: head + body.html + (S.adminTab === 'pending' ? mySignCard() : '') + (S.adminTab === 'settings' || S.adminTab === 'pending' ? bloodViewCard() : ''),
     mount: (v) => { $$('[data-at]', v).forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; render(); }); body.mount && body.mount(v); bindBloodView(v); bindMySign(v); },
   };
 }
