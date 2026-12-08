@@ -517,11 +517,13 @@ function activeNames(){return state.staff.filter(s=>s.active).map(s=>s.name)}
 function staffByName(name){return state.staff.find(s=>s.name===name)}
 function scheduleStaffList(){return state.schedule?.staffSnapshot?.length?state.schedule.staffSnapshot:state.staff.filter(s=>s.active)}
 function scheduleStaffByName(name){return scheduleStaffList().find(s=>s.name===name)||staffByName(name)}
-// 직원명단 정렬: 정규직(당직시작일·계약종료일 없음)은 위에 사번 입사년도 순(97183=1997, 01580=2001),
+// 직원명단 정렬: 정규직(당직시작일·계약종료일 없음)은 위에 사번 입사년도·순번 순(97183=1997, 01580=2001, 10A05=2010년 1005번째),
 // 계약직(당직시작일 또는 계약종료일 있음)은 아래에 당직시작일 빠른 순
 function empKey(id){
   const d=String(id||'').trim();if(!d)return Infinity;
-  if(/^\d{5}$/.test(d)){const yy=Number(d.slice(0,2));return ((yy>=50?1900:2000)+yy)*1000+Number(d.slice(2))}
+  // 사번 = 입사년도 2자리 + 순번 3자리. 순번 999 다음은 영문 1자 + 숫자 2자리 (A00=1000, A99=1099, B00=1100 …)
+  const m=d.match(/^(\d{2})(\d{3}|[A-Za-z]\d{2})$/);
+  if(m){const yy=Number(m[1]),q=m[2],seq=/^\d/.test(q)?Number(q):1000+(q.toUpperCase().charCodeAt(0)-65)*100+Number(q.slice(1));return ((yy>=50?1900:2000)+yy)*10000+seq}
   if(/^\d+$/.test(d))return 1e9+Number(d);
   return 2e9;
 }
