@@ -517,6 +517,23 @@ function activeNames(){return state.staff.filter(s=>s.active).map(s=>s.name)}
 function staffByName(name){return state.staff.find(s=>s.name===name)}
 function scheduleStaffList(){return state.schedule?.staffSnapshot?.length?state.schedule.staffSnapshot:state.staff.filter(s=>s.active)}
 function scheduleStaffByName(name){return scheduleStaffList().find(s=>s.name===name)||staffByName(name)}
+// 직원명단 정렬: 정규직(당직시작일·계약종료일 없음)은 위에 사번 입사년도 순(97183=1997, 01580=2001),
+// 계약직(당직시작일 또는 계약종료일 있음)은 아래에 당직시작일 빠른 순
+function empKey(id){
+  const d=String(id||'').trim();if(!d)return Infinity;
+  if(/^\d{5}$/.test(d)){const yy=Number(d.slice(0,2));return ((yy>=50?1900:2000)+yy)*1000+Number(d.slice(2))}
+  if(/^\d+$/.test(d))return 1e9+Number(d);
+  return 2e9;
+}
+function sortStaffList(){
+  const isContract=s=>!!(String(s.dutyStart||'').trim()||String(s.contractEnd||'').trim());
+  const ko=(a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ko');
+  state.staff.sort((a,b)=>{
+    const ca=isContract(a),cb=isContract(b);if(ca!==cb)return ca?1:-1;
+    if(ca){const x=String(a.dutyStart||'9999'),y=String(b.dutyStart||'9999');if(x!==y)return x<y?-1:1;const p=String(a.contractEnd||'9999'),q=String(b.contractEnd||'9999');if(p!==q)return p<q?-1:1;return ko(a,b)}
+    const ka=empKey(a.id),kb=empKey(b.id);if(ka!==kb)return ka<kb?-1:1;return ko(a,b);
+  });
+}
 function contractEligible(name,date){const s=staffByName(name)||scheduleStaffByName(name);return !!s&&s.active&&(!s.contractEnd||date<=s.contractEnd)}
 function eligible(name,date){const s=staffByName(name)||scheduleStaffByName(name);return !!s&&s.active&&(!s.dutyStart||date>=s.dutyStart)&&(!s.contractEnd||date<=s.contractEnd)}
 function isRegisteredHoliday(dateInfo){
@@ -894,6 +911,7 @@ function renderDashboard(){
 function validateState(){const issues=[],r={...DEFAULT_RULES,...(state.rules||{})};if(!parseDate(state.settings.startDate)||!parseDate(state.settings.endDate)||state.settings.startDate>state.settings.endDate)issues.push('시작일과 종료일을 확인하세요.');[['나이트조',2,'enableNightGroup'],['열외조',3,'enableExceptionGroup'],['응급파트조',1,'enableEmergencyPartGroup'],['채혈실조',2,'enablePhlebotomyRoomGroup'],['검체이송조',1,'enableTransportGroup'],['미생물조',2,'enableMicroGroup'],['휴일파트조',1,'enableHolidayPartGroup']].forEach(([k,n,rule])=>{if(r[rule]&&(state.groups[k]||[]).length<n)issues.push(`${k} 인원이 ${n}명보다 적습니다.`)});return issues}
 
 function renderStaff(){
+  sortStaffList();
   const rows=state.staff.map((s,i)=>`<tr data-staff-row="${i}"><td>${i+1}</td><td><input data-staff-field="id" value="${esc(s.id)}"></td><td><input data-staff-field="name" value="${esc(s.name)}"></td><td><select data-staff-field="part"><option value="">선택</option>${[...PARTS,...(s.part&&!PARTS.includes(s.part)?[s.part]:[])].map(x=>`<option value="${esc(x)}" ${s.part===x?'selected':''}>${esc(x)}</option>`).join('')}</select></td><td><input type="date" data-staff-field="dutyStart" value="${s.dutyStart||''}"></td><td><input type="date" data-staff-field="contractEnd" value="${s.contractEnd||''}"></td><td><select data-staff-field="active"><option value="true" ${s.active?'selected':''}>재직</option><option value="false" ${!s.active?'selected':''}>제외</option></select></td><td><div class="row-actions"><button class="btn icon" title="위로" data-action="staff-up">↑</button><button class="btn icon" title="아래로" data-action="staff-down">↓</button><button class="btn icon danger" title="삭제" data-action="staff-delete">×</button></div></td></tr>`).join('');
   return viewHeader('직원 명단','사번, 이름, 소속파트, 당직시작일, 계약 종료일, 재직 상태를 관리합니다.',`<button class="btn primary" data-action="staff-add">직원 추가</button>`)+`
   <section class="card"><div class="toolbar"><div class="toolbar-left"><span class="pill green">재직 ${state.staff.filter(s=>s.active).length}명</span><span class="pill">당직시작일 지정 ${state.staff.filter(s=>s.dutyStart).length}명</span><span class="pill">계약직 ${state.staff.filter(s=>s.contractEnd).length}명</span></div><div class="hint"><span class="kbd">Alt</span> + <span class="kbd">↑/↓</span> 로 선택 행 이동</div></div>
@@ -2144,7 +2162,7 @@ function bindView(){bindPersonComboEvents();if(bindView.bound)return;bindView.bo
     if(action==='advance-rotation'){advanceRotation(1);return}if(action==='rotation-undo'){if(state.settings.round>0)advanceRotation(-1);else toast('첫 순번입니다.');return}
     if(action==='export-backup'){exportBackup();return}if(action==='export-schedule'){exportSchedule();return}if(action==='export-approval'){exportApproval();return}if(action==='export-design-excel'){withPublished(exportDesignApprovalExcel);return}if(action==='reset-published'){if(!confirm('현재 조편성 순서와 휴가를 발표 기준으로 다시 저장할까요? (결재문서의 병동채혈이 바뀝니다)'))return;const vid=state.schedule?.versionId||'v';if(state.publishedSnapshot)delete state.publishedSnapshot[vid];publishedSnap(true);render();return}if(action==='export-attendance'){exportAttendance();return}if(action==='export-history'){exportHistory();return}if(action==='print'){window.print();return}
     if(action==='rules-reset'){if(await confirmBox('편성 로직 기본값 복원','편성 로직과 문서 표시 설정을 초기 기본값으로 되돌립니다.','복원')){state.rules=structuredClone(DEFAULT_RULES);clearGenerated('편성 로직 기본값 복원');saveState();render()}return}
-    if(action==='staff-add'){state.staff.push({id:'',name:`신규직원${state.staff.length+1}`,dutyStart:'',contractEnd:'',active:true});clearGenerated('직원 추가');saveState();render();return}
+    if(action==='staff-add'){state.staff.push({id:'',name:`신규직원${state.staff.length+1}`,dutyStart:'',contractEnd:'',active:true});sortStaffList();clearGenerated('직원 추가');saveState();render();return}
     const sr=btn.closest('[data-staff-row]');if(sr){const i=Number(sr.dataset.staffRow);if(action==='staff-up')swapStaff(i,-1);if(action==='staff-down')swapStaff(i,1);if(action==='staff-delete'){const s=state.staff[i];if(await confirmBox('직원 삭제',`${esc(s.name)} 직원을 명단과 모든 조에서 삭제합니다.`,'삭제')){state.staff.splice(i,1);Object.keys(state.groups).forEach(k=>state.groups[k]=state.groups[k].filter(n=>n!==s.name));state.changes=state.changes.filter(c=>c.exclude!==s.name&&c.include!==s.name);clearGenerated('직원 삭제');audit('직원 삭제',s.name);saveState();render()}}return}
     if(action==='group-add'){const key=btn.dataset.group,sel=document.querySelector(`[data-new-group="${CSS.escape(key)}"]`),name=sel?.value;if(!name)return toast('추가할 이름을 선택하세요.');if(state.groups[key].includes(name))return toast('이미 이 조에 등록된 이름입니다.');state.groups[key].push(name);clearGenerated(`${key} 구성 변경`);audit('조 편성',`${key}에 ${name} 추가`);saveState();render();return}
     if(action==='group-offset'){const key=btn.dataset.group,meta=GROUP_META.find(g=>g.key===key),len=state.groups[key].length;if(len)state.offsets[key]=((state.offsets[key]||0)+meta.step)%len;clearGenerated(`${key} 시작 순번 변경`);audit('조 순번',`${key} 다음 순번`);saveState();render();return}
