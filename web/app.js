@@ -572,7 +572,7 @@ async function vAll() {
     const pOff = myPart && shifts.some((x) => x.work_date === addDays(d, -1) && partIds.has(x.staff_id) && isNight(x));
     const pLeave = allLeaveView ? lv.some((l) => l.staff_id !== S.me.id) : myPart && lv.some((l) => partIds.has(l.staff_id));
     cells.push(`<button class="cal-cell${d === S.selDate ? ' sel' : ''}${d === today() ? ' today' : ''}" data-day="${d}">
-      <span class="cal-top"><span class="cal-num ${dayClass(d)}">${parse(d).getDate()}</span>${pLeave ? ICON_LEAVE : ''}</span>${dayLanes[d] ? `<span class="cal-evsp" style="height:${dayLanes[d] * 17 - 2}px"></span>` : ''}
+      <span class="cal-top"><span class="cal-num ${dayClass(d)}">${parse(d).getDate()}</span>${pLeave ? ICON_LEAVE : ''}</span>${dayLanes[d] ? `<span class="cal-evsp" style="--k:${dayLanes[d]}"></span>` : ''}
       ${mine.map((x) => `<span class="cal-me" style="background:${myColor(x.shift_type)}">${esc(x.shift_type === '병동채혈' ? '채혈' : x.shift_type)}</span>`).join('')}
       ${myLeave ? `<span class="cal-myleave" title="내 휴가">${ICON_LEAVE}<span>휴가</span></span>` : ''}
       ${hiddenOn[d] ? `<span class="cal-ev ev-more">+${hiddenOn[d]}</span>` : ''}
@@ -965,6 +965,32 @@ function bloodViewCard() {
     <label style="display:flex;gap:10px;align-items:center;font-size:15px"><input type="checkbox" id="myBlood" style="width:22px;height:22px;margin:0" ${mine ? 'checked' : ''}> 병동채혈 근무·변동·알림 보기</label>
     <p class="muted">끄면 <b>내 화면</b>에서 병동채혈 근무·대기 순번·채혈 변동이 보이지 않고, 병동채혈 알림도 오지 않습니다. 다른 사람에게는 영향이 없습니다.${S.bloodGlobal ? '' : '<br><b>지금은 관리자가 병동채혈 기능 전체를 꺼 두었습니다.</b>'}</p></div>`;
 }
+// 글자 크기 (이 폰·PC에만 저장) — 섹션별
+const FS_KEY = 'geunmu-fs';
+const FS_ITEMS = [
+  ['body', '전체 글씨 (목록·본문)', 13, 22, 16],
+  ['tab', '위쪽 메뉴(탭) 글씨', 12, 20, 15],
+  ['num', '달력 날짜 숫자', 11, 22, 14],
+  ['item', '달력 근무·일정·휴가 글씨', 9, 16, 11],
+];
+function fsLoad() { try { return JSON.parse(localStorage.getItem(FS_KEY) || '{}') || {}; } catch { return {}; } }
+function fsApply(v = fsLoad()) { FS_ITEMS.forEach(([k, , , , def]) => document.documentElement.style.setProperty('--fs-' + k, (Number(v[k]) || def) + 'px')); }
+fsApply();
+function fontCard() {
+  const v = fsLoad();
+  return `<div class="card" id="fontCard"><h3>글자 크기</h3><p class="muted">이 기기에만 적용됩니다. 움직이면 바로 바뀝니다.</p>
+    ${FS_ITEMS.map(([k, label, min, max, def]) => `<label style="display:flex;justify-content:space-between;margin-top:10px"><span>${label}</span><b id="fsv-${k}">${Number(v[k]) || def}</b></label>
+      <input type="range" data-fs="${k}" min="${min}" max="${max}" step="1" value="${Number(v[k]) || def}" style="width:100%">`).join('')}
+    <button class="b sec" id="fsReset" type="button" style="margin-top:10px">기본 크기로</button></div>`;
+}
+function bindFont(v) {
+  if (!$('#fontCard', v)) return;
+  $$('[data-fs]', v).forEach((r) => r.oninput = () => {
+    const o = fsLoad(); o[r.dataset.fs] = Number(r.value); try { localStorage.setItem(FS_KEY, JSON.stringify(o)); } catch { /* 저장 안 됨 */ }
+    $('#fsv-' + r.dataset.fs, v).textContent = r.value; fsApply(o);
+  });
+  $('#fsReset', v).onclick = () => { try { localStorage.removeItem(FS_KEY); } catch { /* 무시 */ } fsApply({}); render(); };
+}
 // 내 서명: 모든 직원이 한 번 등록 → 근무변경 신청·동의에 자동, 관리자는 신청서 결재란에도 사용
 const isApprover = () => S.me && ['approver1', 'approver2', 'writer'].includes(S.me.role);
 function mySignCard() {
@@ -1010,7 +1036,7 @@ function bindBloodView(v) {
 }
 
 async function vAdmin() {
-  if (!isAdmin()) { await loadBase(); return { html: mySignCard() + bloodViewCard(), mount: (v) => { bindMySign(v); bindBloodView(v); } }; }
+  if (!isAdmin()) { await loadBase(); return { html: mySignCard() + bloodViewCard() + fontCard(), mount: (v) => { bindMySign(v); bindBloodView(v); bindFont(v); } }; }
   // 관리자(기사장): 승인만, 나머지는 직원과 같음
   const onlyApprove = !isManager();
   const tabs = onlyApprove ? [['pending', '승인']] : [['pending', '승인'], ['staff', '직원·권한'], ['types', '근무유형'], ['settings', '설정·알림 테스트']];
@@ -1020,8 +1046,8 @@ async function vAdmin() {
     <div class="row" style="margin-bottom:10px">${tabs.map(([k, l]) => `<button class="b sm ${S.adminTab === k ? '' : 'sec'}" data-at="${k}">${l}${k === 'pending' && S.counts.admin ? ` (${S.counts.admin})` : ''}</button>`).join('')}</div>`;
   const body = await ({ pending: aPending, staff: aStaff, types: aTypes, settings: aSettings }[S.adminTab])();
   return {
-    html: head + body.html + (S.adminTab === 'pending' ? mySignCard() : '') + (S.adminTab === 'settings' || S.adminTab === 'pending' ? bloodViewCard() : ''),
-    mount: (v) => { $$('[data-at]', v).forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; render(); }); body.mount && body.mount(v); bindBloodView(v); bindMySign(v); },
+    html: head + body.html + (S.adminTab === 'pending' ? mySignCard() : '') + (S.adminTab === 'settings' || S.adminTab === 'pending' ? bloodViewCard() + fontCard() : ''),
+    mount: (v) => { $$('[data-at]', v).forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; render(); }); body.mount && body.mount(v); bindBloodView(v); bindMySign(v); bindFont(v); },
   };
 }
 
