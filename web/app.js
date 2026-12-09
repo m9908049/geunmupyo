@@ -604,7 +604,8 @@ async function vAll() {
   const who = (x) => `${x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${x.original_staff_id ? ` <span class="chg">변경 ← ${esc(nameOf(x.original_staff_id))}</span>` : ''}`;
   const dayEv = evOn(d);
   const detail = `<div class="row" style="align-items:center;margin-bottom:6px"><h3 class="grow" style="margin:0">${kd(d)}</h3><button class="b sec sm" data-close type="button">닫기 ✕</button></div>
-    ${dayEv.map((e) => `<div class="item">${evChip(e)} <b>${esc(e.memo)}</b>${e.start_date !== e.end_date ? `<div class="muted">${evRange(e)}</div>` : ''}</div>`).join('')}
+    ${dayEv.map((e) => `<div class="item row"><div class="grow">${evChip(e)} <b>${esc(e.memo)}</b>${e.start_date !== e.end_date ? `<div class="muted">${evRange(e)}</div>` : ''}</div>${e.created_by === S.me.id || isManager() || (e.scope === 'dept' && canDeptEvent()) ? `<button class="b sec sm" data-evdel="${e.id}" type="button">삭제</button>` : ''}</div>`).join('')}
+    ${lv.filter((l) => l.staff_id === S.me.id && l.leave_date >= today()).map((l) => `<div class="item row"><div class="grow"><span class="chip leave">내 휴가</span> ${esc(leaveLabel(l.kind))}${l.sub_staff_id ? `<span class="muted"> · 채혈 대체 ${esc(nameOf(l.sub_staff_id))}</span>` : ''}</div><button class="b sec sm" data-lvdel="${l.id}" type="button">휴가 취소</button></div>`).join('')}
     ${duty.length ? duty.map((x) => `<div class="item row"${x.staff_id === S.me.id ? ' style="background:#FAECE7;border-radius:8px"' : ''}><span class="chip" style="background:${x.staff_id === S.me.id ? myColor(x.shift_type) : typeOf(x.shift_type).color};min-width:44px;text-align:center">${esc(x.shift_type)}</span>
       <div class="grow">${who(x)}<div class="muted">${esc(typeOf(x.shift_type).description || '')}</div></div></div>`).join('') : '<p class="muted">야간·주말 근무 없음</p>'}
     ${blood.length ? `<div class="item"><span class="chip" style="background:${typeOf(blood[0].shift_type).color}">${esc(blood[0].shift_type)} ${blood.length}명</span>
@@ -627,7 +628,17 @@ async function vAll() {
         $$('.cal-cell.sel', v).forEach((x) => x.classList.remove('sel')); b.classList.add('sel');
         const d = S.selDate = b.dataset.day;
         const x = makeDetail(d);
-        openSheet(x.detail, (el) => { const bs = $('#bloodSub', el); if (bs) bs.onclick = () => bloodSubSheet(d, x.blood, x.wait, x.lv, x.duty); });
+        openSheet(x.detail, (el) => {
+          const bs = $('#bloodSub', el); if (bs) bs.onclick = () => bloodSubSheet(d, x.blood, x.wait, x.lv, x.duty);
+          $$('[data-evdel]', el).forEach((b) => b.onclick = async () => {
+            if (!confirm('이 일정을 삭제할까요?')) return;
+            try { await rpc('delete_event', { p_id: Number(b.dataset.evdel) }); toast('삭제했습니다'); closeSheet(); render(); } catch (err) { toast(errText(err)); }
+          });
+          $$('[data-lvdel]', el).forEach((b) => b.onclick = async () => {
+            if (!confirm('이 날 휴가를 취소할까요?')) return;
+            try { await rpc('delete_leave', { p_id: Number(b.dataset.lvdel) }); ping(); toast('휴가를 취소했습니다'); closeSheet(); render(); } catch (err) { toast(errText(err)); }
+          });
+        });
       });
     },
   };
@@ -667,21 +678,27 @@ const LEAVE_LABEL = { 오전반차: '반차(오전)', 오후반차: '반차(오�
 const leaveLabel = (k) => LEAVE_LABEL[k] || k;
 async function vLeave() {
   const [from, to] = monthRange(S.month);
-  const [mine, all, evs] = await Promise.all([
-    getLeaves(addDays(today(), -30), addDays(today(), 365), S.me.id),
-    getLeaves(from, to),
-    getEvents(today(), addDays(today(), 365)),
-  ]);
-  const evForm = (k, title, hint) => `<div class="card ev-card-${k}"><h3>${title}</h3><form data-evf="${k}">
-      <div class="row" style="gap:8px"><div class="grow"><label>시작일</label><input type="date" name="s" required min="${today()}"></div>
-        <div class="grow"><label>종료일</label><input type="date" name="e" required min="${today()}"></div></div>
-      <label>일정 내용</label><input name="m" maxlength="200" required placeholder="예: 장비 점검, 회식, 교육">
-      <p class="muted">${hint}</p>
-      <button class="b full" style="margin-top:6px">일정 등록</button></form></div>`;
-  const evList = evs.length ? `<div class="card"><h3>다가오는 일정</h3>${evs.map((e) => `<div class="item row"><div class="grow">${evChip(e)} <b>${evRange(e)}</b><div>${esc(e.memo)}</div><div class="muted">등록 ${esc(nameOf(e.created_by) || '')}</div></div>
-      ${e.created_by === S.me.id || isManager() || (e.scope === 'dept' && canDeptEvent()) ? `<button class="b sec sm" data-evdel="${e.id}">삭제</button>` : ''}</div>`).join('')}</div>` : '';
+  const all = await getLeaves(from, to);
+  const btns = [['leave', '휴가 등록', '']]
+    .concat(myPartName() ? [['part', '파트 일정', 'ev-p']] : [])
+    .concat(canDeptEvent() ? [['dept', '과 일정', 'ev-d']] : []);
   return {
-    html: `<div class="card"><h3>휴가 등록</h3><form id="lvf">
+    html: `<div class="row" style="gap:8px;margin:0 0 12px">${btns.map(([k, t, c]) => `<button class="b grow ${c ? 'evbtn ' + c : ''}" data-open="${k}" type="button" style="flex:1 1 0;min-width:0;padding-left:6px;padding-right:6px">+ ${t}</button>`).join('')}</div>
+    <div class="card">${monthBar('lm')}<h3>이 달 휴가자${isChief() ? '' : myPartName() ? ` (${esc(myPartName())} 파트)` : ' (본인)'}</h3>
+      ${all.length ? all.map((l) => `<div class="day"><div class="d ${dayClass(l.leave_date)}">${kd(l.leave_date)}</div><div>${esc(nameOf(l.staff_id))} · ${esc(leaveLabel(l.kind))}</div></div>`).join('') : '<p class="muted">이 달 휴가자가 없습니다.</p>'}
+      <p class="muted" style="margin-top:8px">휴가 취소·일정 삭제는 전체 근무 달력에서 그 날짜를 눌러 할 수 있습니다.</p>
+    </div>`,
+    mount: (v) => {
+      bindMonthBar(v, 'lm');
+      $$('[data-open]', v).forEach((b) => b.onclick = () => (b.dataset.open === 'leave' ? leaveSheet() : eventSheet(b.dataset.open)));
+    },
+  };
+}
+
+// 휴가 등록 (팝업)
+function leaveSheet() {
+  openSheet(`<div class="row" style="align-items:center"><h3 class="grow" style="margin:0">휴가 등록</h3><button class="b sec sm" data-close type="button">닫기 ✕</button></div>
+    <form id="lvf">
       <div class="row" style="gap:8px"><div class="grow"><label>시작일</label><input type="date" id="ld" required min="${today()}"></div>
         <div class="grow"><label>종료일</label><input type="date" id="ld2" required min="${today()}"></div></div>
       <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="lskip" checked style="width:auto;margin:0"> 주말·공휴일 제외</label>
@@ -689,81 +706,70 @@ async function vLeave() {
       <label>종류</label><select id="lk" required><option value="">선택하세요</option>${LEAVE_KINDS.map((k) => `<option value="${k}">${leaveLabel(k)}</option>`).join('')}</select>
       <label>메모 (선택)</label><input id="ln" maxlength="100">
       <p class="muted">${S.bloodOn ? '병동채혈 날에 휴가를 넣으면 다음 순번 대기자에게 자동으로 대체 알림이 갑니다 (오후반차는 오전 채혈을 하므로 대체 없음). ' : ''}야간·주말 근무일은 근무변경을 먼저 신청하세요.</p>
-      <button class="b full" style="margin-top:8px">휴가 등록</button></form></div>
-    ${myPartName() ? evForm('p', `파트 일정 등록 · ${esc(myPartName())}`, `같은 파트(${esc(myPartName())}) 직원에게만 보입니다. 기간과 내용을 넣으면 전체 근무 달력에 표시됩니다.`) : ''}
-    ${canDeptEvent() ? evForm('d', '진단검사의학과 일정 등록', '모든 직원의 전체 근무 달력에 보입니다.') : ''}
-    ${evList}
-    <div class="card"><h3>내 휴가</h3>
-      ${mine.length ? mine.map((l) => `<div class="item row"><div class="grow"><b>${kd(l.leave_date)}</b> ${esc(leaveLabel(l.kind))}
-        ${l.sub_staff_id ? `<span class="muted"> · 채혈 대체 ${esc(nameOf(l.sub_staff_id))}</span>` : ''}${l.note ? `<div class="muted">${esc(l.note)}</div>` : ''}</div>
-        ${l.leave_date >= today() ? `<button class="b sec sm" data-del="${l.id}">취소</button>` : ''}</div>`).join('') : '<p class="muted">등록된 휴가가 없습니다.</p>'}
-    </div>
-    <div class="card">${monthBar('lm')}<h3>이 달 휴가자${isChief() ? '' : String(S.me.part || '').trim() && String(S.me.part).trim() !== '기사장' ? ` (${esc(String(S.me.part).trim())} 파트)` : ' (본인)'}</h3>
-      ${all.length ? all.map((l) => `<div class="day"><div class="d ${dayClass(l.leave_date)}">${kd(l.leave_date)}</div><div>${esc(nameOf(l.staff_id))} · ${esc(leaveLabel(l.kind))}</div></div>`).join('') : '<p class="muted">없음</p>'}
-    </div>`,
-    mount: (v) => {
-      bindMonthBar(v, 'lm');
-      $('#lvf', v).onsubmit = async (e) => {
-        e.preventDefault();
-        if (!$('#ld', v).value) return toast('시작일을 선택하세요');
-        if (!$('#ld2', v).value) return toast('종료일을 선택하세요');
-        if (!$('#lk', v).value) return toast('휴가 종류를 선택하세요');
-        const dates = await leaveDates();
-        if (!dates.length) return toast('등록할 날짜가 없습니다. 기간을 확인하세요');
-        if (dates.length > 31) return toast('한 번에 31일까지 등록할 수 있습니다');
-        if (dates.length > 1 && !confirm(`${dates.length}일 휴가를 등록할까요?\n\n${dates.map(kd).join(', ')}`)) return;
-        const btn = $('#lvf button.b', v); busy(btn, true);
-        const ok = [], fail = [];
-        for (const d of dates) {
-          try { await rpc('add_leave', { p_date: d, p_kind: $('#lk', v).value, p_note: $('#ln', v).value, p_staff: null }); ok.push(d); }
-          catch (err) { fail.push(`${kd(d)}: ${errText(err)}`); }
-        }
-        ping();
-        if (fail.length) alert(`${ok.length}일 등록, ${fail.length}일은 등록하지 못했습니다.\n\n${fail.join('\n')}`);
-        else toast(ok.length > 1 ? `${ok.length}일 휴가가 등록되었습니다` : '휴가가 등록되었습니다');
-        render();
-      };
-      // 기간 → 날짜 목록 (주말·공휴일 제외 시: 토·일, 그리고 평일인데 휴일 근무(F1·F2·H·J)가 잡힌 날 제외)
-      const leaveDates = async () => {
-        const a = $('#ld', v).value, b = $('#ld2', v).value || a;
-        if (!a || b < a) return [];
-        const all = []; for (let d = a; d <= b && all.length < 60; d = addDays(d, 1)) all.push(d);
-        if (!$('#lskip', v).checked) return all;
-        let hol = new Set();
-        try {
-          const hs = await q(sb.from('shifts').select('work_date').gte('work_date', a).lte('work_date', b).in('shift_type', ['F1', 'F2', 'H', 'J']));
-          hol = new Set(hs.map((x) => x.work_date));
-        } catch { /* 공휴일 확인 실패 시 주말만 제외 */ }
-        return all.filter((d) => { const w = parse(d).getDay(); return w !== 0 && w !== 6 && !hol.has(d); });
-      };
-      const showCount = async () => {
-        if ($('#ld2', v).value < $('#ld', v).value) $('#ld2', v).value = $('#ld', v).value;
-        $('#ld2', v).min = $('#ld', v).value;
-        const ds = await leaveDates();
-        $('#lcount', v).textContent = ds.length > 1 ? `${ds.length}일 등록 (${kd(ds[0])} ~ ${kd(ds[ds.length - 1])})` : ds.length ? '' : '등록할 날짜가 없습니다';
-      };
-      ['#ld', '#ld2', '#lskip'].forEach((k) => { $(k, v).onchange = showCount; });
-      $$('[data-evf]', v).forEach((f) => {
-        f.s.onchange = () => { if (!f.e.value || f.e.value < f.s.value) f.e.value = f.s.value; f.e.min = f.s.value; };
-        f.onsubmit = async (e) => {
-          e.preventDefault();
-          if (!f.s.value || !f.e.value) return toast('기간을 선택하세요');
-          if (!f.m.value.trim()) return toast('일정 내용을 적어 주세요');
-          const btn = $('button', f); busy(btn, true);
-          try { await rpc('add_event', { p_scope: f.dataset.evf === 'd' ? 'dept' : 'part', p_start: f.s.value, p_end: f.e.value, p_memo: f.m.value }); toast('일정을 등록했습니다'); render(); }
-          catch (err) { toast(errText(err)); busy(btn, false); }
-        };
-      });
-      $$('[data-evdel]', v).forEach((b) => b.onclick = async () => {
-        if (!confirm('이 일정을 삭제할까요?')) return;
-        try { await rpc('delete_event', { p_id: Number(b.dataset.evdel) }); toast('삭제했습니다'); render(); } catch (err) { toast(errText(err)); }
-      });
-      $$('[data-del]', v).forEach((b) => b.onclick = async () => {
-        if (!confirm('이 휴가를 취소할까요?')) return;
-        try { await rpc('delete_leave', { p_id: Number(b.dataset.del) }); ping(); toast('취소했습니다'); render(); } catch (err) { toast(errText(err)); }
-      });
-    },
-  };
+      <button class="b full" style="margin-top:8px">휴가 등록</button></form>`, (v) => {
+    const leaveDates = async () => {
+      const a = $('#ld', v).value, b = $('#ld2', v).value || a;
+      if (!a || b < a) return [];
+      const all = []; for (let d = a; d <= b && all.length < 60; d = addDays(d, 1)) all.push(d);
+      if (!$('#lskip', v).checked) return all;
+      let hol = new Set();
+      try {
+        const hs = await q(sb.from('shifts').select('work_date').gte('work_date', a).lte('work_date', b).in('shift_type', ['F1', 'F2', 'H', 'J']));
+        hol = new Set(hs.map((x) => x.work_date));
+      } catch { /* 공휴일 확인 실패 시 주말만 제외 */ }
+      return all.filter((d) => { const w = parse(d).getDay(); return w !== 0 && w !== 6 && !hol.has(d); });
+    };
+    const showCount = async () => {
+      if ($('#ld2', v).value < $('#ld', v).value) $('#ld2', v).value = $('#ld', v).value;
+      $('#ld2', v).min = $('#ld', v).value;
+      const ds = await leaveDates();
+      $('#lcount', v).textContent = ds.length > 1 ? `${ds.length}일 등록 (${kd(ds[0])} ~ ${kd(ds[ds.length - 1])})` : ds.length ? '' : '등록할 날짜가 없습니다';
+    };
+    ['#ld', '#ld2', '#lskip'].forEach((k) => { $(k, v).onchange = showCount; });
+    $('#lvf', v).onsubmit = async (e) => {
+      e.preventDefault();
+      if (!$('#ld', v).value) return toast('시작일을 선택하세요');
+      if (!$('#ld2', v).value) return toast('종료일을 선택하세요');
+      if (!$('#lk', v).value) return toast('휴가 종류를 선택하세요');
+      const dates = await leaveDates();
+      if (!dates.length) return toast('등록할 날짜가 없습니다. 기간을 확인하세요');
+      if (dates.length > 31) return toast('한 번에 31일까지 등록할 수 있습니다');
+      if (dates.length > 1 && !confirm(`${dates.length}일 휴가를 등록할까요?\n\n${dates.map(kd).join(', ')}`)) return;
+      const btn = $('#lvf button.b', v); busy(btn, true);
+      const ok = [], fail = [];
+      for (const d of dates) {
+        try { await rpc('add_leave', { p_date: d, p_kind: $('#lk', v).value, p_note: $('#ln', v).value, p_staff: null }); ok.push(d); }
+        catch (err) { fail.push(`${kd(d)}: ${errText(err)}`); }
+      }
+      ping();
+      if (fail.length) alert(`${ok.length}일 등록, ${fail.length}일은 등록하지 못했습니다.\n\n${fail.join('\n')}`);
+      else toast(ok.length > 1 ? `${ok.length}일 휴가가 등록되었습니다` : '휴가가 등록되었습니다');
+      closeSheet(); render();
+    };
+  });
+}
+
+// 파트 일정 / 과 일정 등록 (팝업)
+function eventSheet(kind) {
+  const dept = kind === 'dept';
+  openSheet(`<div class="row" style="align-items:center"><h3 class="grow" style="margin:0">${dept ? '진단검사의학과 일정 등록' : `파트 일정 등록 · ${esc(myPartName())}`}</h3><button class="b sec sm" data-close type="button">닫기 ✕</button></div>
+    <form id="evf">
+      <div class="row" style="gap:8px"><div class="grow"><label>시작일</label><input type="date" name="s" required min="${today()}"></div>
+        <div class="grow"><label>종료일</label><input type="date" name="e" required min="${today()}"></div></div>
+      <label>일정 내용</label><input name="m" maxlength="200" required placeholder="예: 장비 점검, 회식, 교육">
+      <p class="muted">${dept ? '모든 직원의 전체 근무 달력에 보입니다.' : `같은 파트(${esc(myPartName())}) 직원에게만 보입니다.`}</p>
+      <button class="b full ${dept ? 'evbtn ev-d' : 'evbtn ev-p'}" style="margin-top:6px">일정 등록</button></form>`, (v) => {
+    const f = $('#evf', v);
+    f.s.onchange = () => { if (!f.e.value || f.e.value < f.s.value) f.e.value = f.s.value; f.e.min = f.s.value; };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!f.s.value || !f.e.value) return toast('기간을 선택하세요');
+      if (!f.m.value.trim()) return toast('일정 내용을 적어 주세요');
+      const btn = $('button.full', f); busy(btn, true);
+      try { await rpc('add_event', { p_scope: dept ? 'dept' : 'part', p_start: f.s.value, p_end: f.e.value, p_memo: f.m.value }); toast('일정을 등록했습니다'); closeSheet(); render(); }
+      catch (err) { toast(errText(err)); busy(btn, false); }
+    };
+  });
 }
 
 /* ───── 화면: 근무변경 ───── */
@@ -822,10 +828,12 @@ async function vSwap() {
     const [mf, mt] = monthRange(S.month);
     const rows = swapRows(list, (x) => x.date >= mf && x.date <= mt);
     const monthOk = [...new Set(rows.filter((x) => x.r.status === 'approved').map((x) => x.r.id))];
-    adminCard = `<div class="card" data-scope="month">${monthBar('sm')}<h3>이 달 근무변경 (${rows.length}건)</h3>
+    adminCard = `<div class="card" data-scope="month">${monthBar('sm')}
+      <button class="b sec full" id="monthToggle" type="button" style="justify-content:space-between;display:flex">이 달 근무변경 (${rows.length}건)<span>${S.swapMonthOpen ? '접기 ▲' : '펼치기 ▼'}</span></button>
+      ${S.swapMonthOpen ? `<div style="margin-top:10px">
       ${monthOk.length ? `<button class="b full" data-printmonth="${monthOk.join(',')}" style="margin:2px 0 8px">이 달 승인 건 한 번에 출력 (${monthOk.length}건) — 결재용</button>` : ''}
       ${pickBar('month', rows.some((x) => printable(x.r)))}
-      ${rows.length ? rows.map((x) => swapRowHtml(x, printBtn(x) + ' ' + cancelBtn(x) + (canApprove(x.r) && x.date === x.r.give_date ? ' <a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : ''))).join('') : '<p class="muted">이 달 근무변경이 없습니다.</p>'}</div>`;
+      ${rows.length ? rows.map((x) => swapRowHtml(x, printBtn(x) + ' ' + cancelBtn(x) + (canApprove(x.r) && x.date === x.r.give_date ? ' <a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : ''))).join('') : '<p class="muted">이 달 근무변경이 없습니다.</p>'}</div>` : ''}</div>`;
   }
   return {
     html: `<button class="b full" id="newSwap" style="margin:0 0 12px">+ 근무변경 신청</button>
@@ -858,6 +866,7 @@ async function vSwap() {
         printSwaps(list.filter((r) => picked.has(r.id)), list);
       });
       $('#newSwap', v).onclick = newSwapSheet;
+      const mt = $('#monthToggle', v); if (mt) mt.onclick = () => { S.swapMonthOpen = !S.swapMonthOpen; render(); };
       $$('[data-sign]', v).forEach((b) => b.onclick = () => signSheet(list.find((r) => r.id === Number(b.dataset.sign))));
       $$('[data-cancel]', v).forEach((b) => b.onclick = async () => {
         const ok = b.dataset.approved

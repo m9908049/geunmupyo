@@ -103,3 +103,5 @@ table.t th,table.t td{border-bottom:1px solid var(--line);padding:6px 4px;text-a
 .cal-dots i{font-style:normal}.cal-dots b{color:#BA7517}.cal-dots em{font-style:normal;color:#5F5E5A}
 .cal-dots .pn{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px;font-weight:700}.cal-dots .po{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px;font-weight:600}
 p .pn{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px}p .po{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px}
+
+.b.evbtn.ev-d{background:#FBC02D;color:#3E2723;border-color:#FBC02D}.b.evbtn.ev-p{background:#FF80AB;color:#880E4F;border-color:#FF80AB}
