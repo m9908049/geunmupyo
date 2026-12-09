@@ -533,6 +533,27 @@ async function vAll() {
   const myPart = String(S.me.part || '').trim() === '기사장' ? '' : String(S.me.part || '').trim(); // 기사장은 파트 없음과 같이 (모든 휴가)
   const partIds = new Set(myPart ? S.staff.filter((x) => x.id !== S.me.id && String(x.part || '').trim() === myPart).map((x) => x.id) : []);
   const allLeaveView = isChief();
+  // 일정 막대: 주(週)마다 여러 날을 하나의 막대로 (최대 3줄, 넘치면 그날 +n)
+  const LANES = 3, slots = [...Array(first).fill(null), ...days];
+  const weekBars = [], laneOf = {}, hiddenOn = {}, lanesInWeek = [];
+  for (let w = 0; w * 7 < slots.length; w++) {
+    const wd = slots.slice(w * 7, w * 7 + 7);
+    const real = wd.filter(Boolean); if (!real.length) { weekBars.push(''); lanesInWeek.push(0); continue; }
+    const ws = real[0], we = real[real.length - 1];
+    const segs = evs.filter((e) => e.start_date <= we && e.end_date >= ws)
+      .map((e) => ({ e, s: e.start_date < ws ? ws : e.start_date, t: e.end_date > we ? we : e.end_date }))
+      .sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : (b.t > a.t ? 1 : -1)) || (a.e.scope === 'dept' ? -1 : 1));
+    const laneEnd = []; let html = '', used = 0;
+    for (const g of segs) {
+      let ln = laneEnd.findIndex((x) => x < g.s); if (ln < 0) ln = laneEnd.length;
+      const c0 = wd.indexOf(g.s), c1 = wd.indexOf(g.t);
+      if (ln >= LANES) { for (let k = c0; k <= c1; k++) hiddenOn[wd[k]] = (hiddenOn[wd[k]] || 0) + 1; continue; }
+      laneEnd[ln] = g.t; used = Math.max(used, ln + 1);
+      const span = c1 - c0 + 1, contL = g.e.start_date < g.s, contR = g.e.end_date > g.t;
+      html += `<span class="cal-bar ${g.e.scope === 'dept' ? 'ev-d' : 'ev-p'}${contL ? ' cl' : ''}${contR ? ' cr' : ''}" style="--c:${c0};--n:${span};--l:${ln}" title="${esc(g.e.memo)}">${esc(g.e.memo)}</span>`;
+    }
+    weekBars.push(html); lanesInWeek.push(used);
+  }
   for (let k = 0; k < first; k++) cells.push('<div class="cal-cell empty"></div>');
   for (const d of days) {
     const ss = shifts.filter((x) => x.work_date === d);
@@ -547,10 +568,10 @@ async function vAll() {
     const pOff = myPart && shifts.some((x) => x.work_date === addDays(d, -1) && partIds.has(x.staff_id) && isNight(x));
     const pLeave = allLeaveView ? lv.some((l) => l.staff_id !== S.me.id) : myPart && lv.some((l) => partIds.has(l.staff_id));
     cells.push(`<button class="cal-cell${d === S.selDate ? ' sel' : ''}${d === today() ? ' today' : ''}" data-day="${d}">
-      <span class="cal-top"><span class="cal-num ${dayClass(d)}">${parse(d).getDate()}</span>${pLeave ? ICON_LEAVE : ''}</span>
+      <span class="cal-top"><span class="cal-num ${dayClass(d)}">${parse(d).getDate()}</span>${pLeave ? ICON_LEAVE : ''}</span>${lanesInWeek[Math.floor((first + days.indexOf(d)) / 7)] ? `<span class="cal-evsp" style="height:${lanesInWeek[Math.floor((first + days.indexOf(d)) / 7)] * 16}px"></span>` : ''}
       ${mine.map((x) => `<span class="cal-me" style="background:${myColor(x.shift_type)}">${esc(x.shift_type === '병동채혈' ? '채혈' : x.shift_type)}</span>`).join('')}
       ${myLeave ? `<span class="cal-myleave" title="내 휴가">${ICON_LEAVE}<span>휴가</span></span>` : ''}
-      ${evOn(d).slice(0, 2).map((e) => `<span class="cal-ev ${e.scope === 'dept' ? 'ev-d' : 'ev-p'}" title="${esc(e.memo)}">${esc(e.memo)}</span>`).join('')}${evOn(d).length > 2 ? `<span class="cal-ev ev-more">+${evOn(d).length - 2}</span>` : ''}
+      ${hiddenOn[d] ? `<span class="cal-ev ev-more">+${hiddenOn[d]}</span>` : ''}
       <span class="cal-dots">${duty ? `<i>${duty}</i>` : ''}${pNight ? '<b class="pn" title="같은 파트 야간">N</b>' : ''}${pOff ? '<b class="po" title="같은 파트 야간 오프">오프</b>' : ''}${allLeaveView && lv.length ? `<em>휴${lv.length}</em>` : ''}</span></button>`);
   }
   // 선택한 날짜 상세
@@ -592,7 +613,7 @@ async function vAll() {
   return {
     html: `<div class="card">${monthBar('am')}
       <div class="cal-head">${[...DOW].map((w, k) => `<span class="${k === 0 ? 'sun' : k === 6 ? 'sat' : ''}">${w}</span>`).join('')}</div>
-      <div class="cal">${cells.join('')}</div>
+      <div class="cal">${weekBars.map((b, w) => `<div class="cal-week">${cells.slice(w * 7, w * 7 + 7).join('')}${b ? `<div class="cal-bars">${b}</div>` : ''}</div>`).join('')}</div>
       <p class="muted" style="margin:8px 0 0">색 칸 = 내 근무 (<span class="cal-me" style="display:inline-block;background:${MY_NIGHT};padding:0 4px">N1</span> = 내 야간) · <span class="cal-myleave" style="display:inline-flex">${ICON_LEAVE}<span>휴가</span></span> = 내 휴가 · 숫자 = 그날 야간·주말 근무 인원${myPart && !allLeaveView ? ` · ${ICON_LEAVE} = ${esc(myPart)} 파트 동료 휴가 · <b class="pn">N</b> = ${esc(myPart)} 파트 동료 야간 · <b class="po">오프</b> = 다음날 야간 오프` : allLeaveView ? ` · ${ICON_LEAVE} = 휴가자 있음` : ''}${allLeaveView ? ' · 휴 = 휴가자 수' : ''}${!myPart && !allLeaveView ? '<br>소속파트가 등록되면 같은 파트 동료의 야간·휴가가 표시됩니다.' : ''}<br><span class="cal-ev ev-d" style="display:inline-block">일정</span> = 진단검사의학과 일정 · <span class="cal-ev ev-p" style="display:inline-block">일정</span> = 파트 일정</p></div>${detail}`,
     mount: (v) => {
       bindMonthBar(v, 'am');

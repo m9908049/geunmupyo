@@ -72,7 +72,8 @@ table.t th,table.t td{border-bottom:1px solid var(--line);padding:6px 4px;text-a
 
 .cal-head{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:12px;color:var(--m);margin-bottom:4px}
 .cal-head .sun{color:var(--bad)}.cal-head .sat{color:#185FA5}
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.cal{display:flex;flex-direction:column;gap:3px}
+.cal-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;position:relative}
 .cal-cell{min-height:64px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:3px;display:flex;flex-direction:column;align-items:stretch;gap:2px;font:inherit;text-align:left;cursor:pointer;overflow:hidden}
 .cal-cell.empty{border:0;background:none;cursor:default}
 .cal-cell.today{border-color:var(--p2)}
@@ -97,3 +98,13 @@ p .pn{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px}p .po{col
 .chip.ev-d{background:#0F6E56;color:#fff}.chip.ev-p{background:#C2185B;color:#fff}
 .ev-card-p{border-left:0;box-shadow:inset 0 3px 0 #C2185B}.ev-card-d{box-shadow:inset 0 3px 0 #0F6E56}
 @media(min-width:700px){.cal-ev{font-size:11px;line-height:17px}}
+
+/* 여러 날 일정은 주마다 하나의 막대로 (날짜 숫자 줄 바로 아래) */
+.cal-bars{position:absolute;inset:0;pointer-events:none}
+.cal-bar{position:absolute;top:calc(22px + var(--l) * 16px);height:14px;left:calc((100% - 18px) / 7 * var(--c) + 3px * var(--c) + 2px);width:calc((100% - 18px) / 7 * var(--n) + 3px * (var(--n) - 1) - 4px);border-radius:4px;font-size:10px;line-height:14px;padding:0 4px;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;color:#fff}
+.cal-bar.ev-d{background:#0F6E56}.cal-bar.ev-p{background:#C2185B}
+.cal-bar.cl{border-top-left-radius:0;border-bottom-left-radius:0;left:calc((100% - 18px) / 7 * var(--c) + 3px * var(--c));width:calc((100% - 18px) / 7 * var(--n) + 3px * (var(--n) - 1) - 2px)}
+.cal-bar.cr{border-top-right-radius:0;border-bottom-right-radius:0;width:calc((100% - 18px) / 7 * var(--n) + 3px * (var(--n) - 1) - 2px)}
+.cal-bar.cl.cr{width:calc((100% - 18px) / 7 * var(--n) + 3px * (var(--n) - 1))}
+.cal-evsp{display:block;flex:none}
+@media(min-width:700px){.cal-bar{font-size:11px}}
