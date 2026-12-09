@@ -986,19 +986,34 @@ function fsLoad() { try { return JSON.parse(localStorage.getItem(FS_KEY) || '{}'
 function fsApply(v = fsLoad()) { FS_ITEMS.forEach(([k, , , , def]) => document.documentElement.style.setProperty('--fs-' + k, (Number(v[k]) || def) + 'px')); }
 fsApply();
 function fontCard() {
-  const v = fsLoad();
-  return `<div class="card" id="fontCard"><h3>글자 크기</h3><p class="muted">이 기기에만 적용됩니다. 움직이면 바로 바뀝니다.</p>
-    ${FS_ITEMS.map(([k, label, min, max, def]) => `<label style="display:flex;justify-content:space-between;margin-top:10px"><span>${label}</span><b id="fsv-${k}">${Number(v[k]) || def}</b></label>
-      <input type="range" data-fs="${k}" min="${min}" max="${max}" step="1" value="${Number(v[k]) || def}" style="width:100%">`).join('')}
-    <button class="b sec" id="fsReset" type="button" style="margin-top:10px">기본 크기로</button></div>`;
+  return `<div class="card row" id="fontCard" style="align-items:center"><div class="grow"><b>글자 크기</b><div class="muted">이 기기에만 적용됩니다.</div></div><button class="b sec" id="fsOpen" type="button">조절하기</button></div>`;
+}
+function fontSheet() {
+  const v0 = fsLoad();
+  openSheet(`<div class="row" style="align-items:center"><h3 class="grow" style="margin:0">글자 크기</h3><button class="b sec sm" data-close type="button">닫기 ✕</button></div>
+    <p class="muted">움직이면 바로 바뀝니다. 이 기기에만 저장됩니다.</p>
+    ${FS_ITEMS.map(([k, label, min, max, def]) => `<label style="display:flex;justify-content:space-between;margin-top:12px"><span>${label}</span><b id="fsv-${k}">${Number(v0[k]) || def}</b></label>
+      <div class="row" style="align-items:center;gap:8px"><button class="b sec sm" data-fsstep="${k}" data-d="-1" type="button">−</button>
+      <input type="range" data-fs="${k}" min="${min}" max="${max}" step="1" value="${Number(v0[k]) || def}" style="flex:1">
+      <button class="b sec sm" data-fsstep="${k}" data-d="1" type="button">+</button></div>`).join('')}
+    <div class="row" style="gap:8px;margin-top:14px"><button class="b sec" id="fsReset" type="button">기본 크기로</button><button class="b grow" data-close type="button">완료</button></div>`, (v) => {
+    const set = (k, val) => {
+      const o = fsLoad(); o[k] = Number(val); try { localStorage.setItem(FS_KEY, JSON.stringify(o)); } catch { /* 저장 안 됨 */ }
+      $('#fsv-' + k, v).textContent = val; fsApply(o);
+    };
+    $$('[data-fs]', v).forEach((r) => { r.oninput = () => set(r.dataset.fs, r.value); });
+    $$('[data-fsstep]', v).forEach((b) => b.onclick = () => {
+      const r = $(`[data-fs="${b.dataset.fsstep}"]`, v);
+      r.value = Math.min(Number(r.max), Math.max(Number(r.min), Number(r.value) + Number(b.dataset.d))); set(r.dataset.fs, r.value);
+    });
+    $('#fsReset', v).onclick = () => {
+      try { localStorage.removeItem(FS_KEY); } catch { /* 무시 */ } fsApply({});
+      FS_ITEMS.forEach(([k, , , , def]) => { $(`[data-fs="${k}"]`, v).value = def; $('#fsv-' + k, v).textContent = def; });
+    };
+  });
 }
 function bindFont(v) {
-  if (!$('#fontCard', v)) return;
-  $$('[data-fs]', v).forEach((r) => r.oninput = () => {
-    const o = fsLoad(); o[r.dataset.fs] = Number(r.value); try { localStorage.setItem(FS_KEY, JSON.stringify(o)); } catch { /* 저장 안 됨 */ }
-    $('#fsv-' + r.dataset.fs, v).textContent = r.value; fsApply(o);
-  });
-  $('#fsReset', v).onclick = () => { try { localStorage.removeItem(FS_KEY); } catch { /* 무시 */ } fsApply({}); render(); };
+  const b = $('#fsOpen', v); if (b) b.onclick = fontSheet;
 }
 // 내 서명: 모든 직원이 한 번 등록 → 근무변경 신청·동의에 자동, 관리자는 신청서 결재란에도 사용
 const isApprover = () => S.me && ['approver1', 'approver2', 'writer'].includes(S.me.role);
