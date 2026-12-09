@@ -496,6 +496,7 @@ function audit(type,message){state.audit.unshift({at:new Date().toISOString(),ty
 function esc(v){return String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 function pad(n){return String(n).padStart(2,'0')}
 function isoDate(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`}
+function todayKey(){return isoDate(new Date())}
 function parseDate(s){if(!s)return null; const p=String(s).slice(0,10).split('-').map(Number);if(p.length!==3||p.some(Number.isNaN))return null;return new Date(p[0],p[1]-1,p[2])}
 function addDays(s,n){const d=parseDate(s);d.setDate(d.getDate()+n);return isoDate(d)}
 function excelDate(v){if(v instanceof Date)return isoDate(v);if(typeof v==='number'){const d=new Date(Date.UTC(1899,11,30)+v*86400000);return d.toISOString().slice(0,10)}if(typeof v==='string'){const d=new Date(v);return Number.isNaN(d.getTime())?'':isoDate(d)}return ''}
@@ -1126,7 +1127,7 @@ function renderChanges(){
     const isAdd=Boolean(c.isAdd);
     const v=c.applied?evaluateChangeRow(c):{hasError:false,allErrors:[]};
     const errTitle=v.hasError?`변경 점검 필요: ${v.allErrors.join(' / ')}`:'정상';
-    return `<tr data-change-row="${i}"><td class="${v.hasError?'change-num-error':''}" data-change-num title="${esc(errTitle)}">${i+1}</td><td><input type="checkbox" data-change-field="isAdd" ${isAdd?'checked':''} title="체크 시 모든 근무형태가 하나씩 표시됩니다 (메뉴 재조회 시 상단 정렬)"></td><td><input type="date" data-change-field="date" value="${c.date||''}"></td><td><select data-change-field="dutyExclude">${buildDutyExcludeOptionsHtml(c.date,c.duty,c.exclude,i,isAdd)}</select></td><td>${renderPersonComboHtml(c.include,'data-change-field="include"','이름 입력')}</td><td class="change-status-cell" data-change-status>${formatChangeValidationHtml(c)}</td><td><input data-change-field="reason" value="${esc(c.reason||'')}"></td><td><input type="checkbox" data-change-field="applied" ${c.applied?'checked':''}></td><td><input type="checkbox" data-change-field="preChange" ${c.preChange?'checked':''} title="체크 시 대체·변경 이력 구분에 '사전변경'으로 표시됩니다"></td><td><button class="btn small danger" data-action="change-delete">삭제</button></td></tr>`;
+    return `<tr data-change-row="${i}"><td class="${v.hasError?'change-num-error':''}" data-change-num title="${esc(errTitle)}">${i+1}</td><td><input type="checkbox" data-change-field="isAdd" ${isAdd?'checked':''} title="체크 시 모든 근무형태가 하나씩 표시됩니다 (메뉴 재조회 시 상단 정렬)"></td><td><input type="date" data-change-field="date" min="${todayKey()}" value="${c.date||''}"></td><td><select data-change-field="dutyExclude">${buildDutyExcludeOptionsHtml(c.date,c.duty,c.exclude,i,isAdd)}</select></td><td>${renderPersonComboHtml(c.include,'data-change-field="include"','이름 입력')}</td><td class="change-status-cell" data-change-status>${formatChangeValidationHtml(c)}</td><td><input data-change-field="reason" value="${esc(c.reason||'')}"></td><td><input type="checkbox" data-change-field="applied" ${c.applied?'checked':''}></td><td><input type="checkbox" data-change-field="preChange" ${c.preChange?'checked':''} title="체크 시 대체·변경 이력 구분에 '사전변경'으로 표시됩니다"></td><td><button class="btn small danger" data-action="change-delete">삭제</button></td></tr>`;
   }).join('');
   return viewHeader('근무 변경','생성된 원편성을 유지하면서 이후 변경을 누적해 최종 근무표와 월말 보고서에 반영합니다.',`<label class="btn file-btn">변경요청 불러오기<input type="file" accept=".xls,.xlsx" data-import="changes"></label><button class="btn primary" data-action="change-add">변경 추가</button>`)+`
   <section class="card"><div class="notice">1. 목록은 '06. 근무 변경' 메뉴를 다시 클릭해 조회할 때 <strong>① '추가' 체크 항목 우선 → ② '근무일' 순서</strong>로 자동 정렬됩니다 (입력 도중에는 행이 이동하지 않습니다).<br>2. <strong>N1·N2 변경 시</strong> 새로 투입된 근무자의 다음 날은 Off(공란) 처리되며, 기존 N1·N2에서 빠진 근무자의 자리(및 다음 날)는 평일이면 'D', 주말·휴일이면 공란으로 자동 전환됩니다.<br>3. <strong>근무할 근무자</strong>는 우측 <strong>▼ 버튼으로 드롭다운 선택</strong>하거나 <strong>키보드로 직접 타이핑(방향키 ↑·↓·Enter 지원)</strong>할 수 있습니다.</div><div class="table-wrap" style="margin-top:14px"><table class="data-table"><thead><tr><th style="width:48px">번호</th><th style="width:48px">추가</th><th style="width:132px">근무일</th><th>근무형태 / 제외근무자</th><th style="width:116px">근무할 근무자</th><th>변경가능 여부 · 주간시간(상시+연장)</th><th>사유</th><th style="width:48px">적용</th><th style="width:64px">사전변경</th><th style="width:60px">삭제</th></tr></thead><tbody>${rows||'<tr><td colspan="10">변경 내역이 없습니다.</td></tr>'}</tbody></table></div></section>
@@ -1946,6 +1947,7 @@ function refreshChangeValidationRows(){
 }
 function updateChange(index,field,value){
   const target=state.changes[index];if(!target)return;
+  if(field==='date'&&value&&String(value)<todayKey()){toast('지난 날짜로는 근무변경을 등록할 수 없습니다');render();return}
   if(field==='dutyExclude'){
     const [du='',ex='']=String(value??'').split('|');
     target.duty=du;
@@ -1983,7 +1985,7 @@ async function quickChange(cell){
   const duty=(rawDuty&&rawDuty!=='D')?rawDuty:'';
   const defaultAdd=!duty;
   const host=document.getElementById('modal');host.hidden=false;
-  host.innerHTML=`<form class="modal" id="quickChangeForm"><h2>근무 변경 입력</h2><div style="margin-bottom:10px"><label><input type="checkbox" name="isAdd" ${defaultAdd?'checked':''}> <strong>추가</strong> (제외근무자 없이 모든 근무형태에서 선택하여 신규 배정)</label></div><div class="grid two"><div class="field"><label>근무일</label><input class="input" name="date" type="date" value="${date}" required></div><div class="field"><label>근무형태 / 제외근무자</label><select name="dutyExclude">${buildDutyExcludeOptionsHtml(date,duty,duty?name:'',state.changes.length,defaultAdd)}</select></div><div class="field" style="grid-column:span 2"><label>새 근무자 (드롭다운 ▼ 선택 또는 이름 직접 타이핑)</label>${renderPersonComboHtml(defaultAdd?name:'','name="include"','새 근무자 이름 입력 또는 ▼ 선택')}</div></div><div class="field" style="margin-top:12px"><label>변경 사유</label><input class="input" name="reason" placeholder="휴가, 교대, 휴일 추가근무 등"></div><div style="margin-top:10px"><label><input type="checkbox" name="preChange"> 사전변경 (배포 전 변경으로 기록)</label></div><div class="modal-actions"><button class="btn" type="button" data-modal-close>취소</button><button class="btn primary" type="submit">변경 반영</button></div></form>`;
+  host.innerHTML=`<form class="modal" id="quickChangeForm"><h2>근무 변경 입력</h2><div style="margin-bottom:10px"><label><input type="checkbox" name="isAdd" ${defaultAdd?'checked':''}> <strong>추가</strong> (제외근무자 없이 모든 근무형태에서 선택하여 신규 배정)</label></div><div class="grid two"><div class="field"><label>근무일</label><input class="input" name="date" min="${todayKey()}" type="date" value="${date}" required></div><div class="field"><label>근무형태 / 제외근무자</label><select name="dutyExclude">${buildDutyExcludeOptionsHtml(date,duty,duty?name:'',state.changes.length,defaultAdd)}</select></div><div class="field" style="grid-column:span 2"><label>새 근무자 (드롭다운 ▼ 선택 또는 이름 직접 타이핑)</label>${renderPersonComboHtml(defaultAdd?name:'','name="include"','새 근무자 이름 입력 또는 ▼ 선택')}</div></div><div class="field" style="margin-top:12px"><label>변경 사유</label><input class="input" name="reason" placeholder="휴가, 교대, 휴일 추가근무 등"></div><div style="margin-top:10px"><label><input type="checkbox" name="preChange"> 사전변경 (배포 전 변경으로 기록)</label></div><div class="modal-actions"><button class="btn" type="button" data-modal-close>취소</button><button class="btn primary" type="submit">변경 반영</button></div></form>`;
   const dateInput=host.querySelector('input[name="date"]'),deSelect=host.querySelector('select[name="dutyExclude"]'),addChk=host.querySelector('input[name="isAdd"]');
   const refreshModalOptions=()=>{
     deSelect.innerHTML=buildDutyExcludeOptionsHtml(dateInput.value,'','',state.changes.length,addChk.checked);
@@ -1998,6 +2000,7 @@ async function quickChange(cell){
     const isAdd=f.get('isAdd')==='on';
     const [du='',ex='']=String(f.get('dutyExclude')||'').split('|');
     const incName=String(f.get('include')||'').trim();
+    if(String(f.get('date')||'')<todayKey()){toast('지난 날짜로는 근무변경을 등록할 수 없습니다');return}
     const newItem={id:uid('C'),date:f.get('date'),duty:du,exclude:isAdd?'':ex,include:incName,reason:f.get('reason'),isAdd,applied:true,preChange:f.get('preChange')==='on',createdAt:isoDate(new Date())};
     state.changes.push(newItem);
     sortChangesList();
@@ -2327,7 +2330,7 @@ function renderLeaves(){
     const imp=[],conf=[];
     if(l.name&&l.start){const end=leaveEnd(l);let g=0;for(let d=l.start;d<=end&&g<93;d=addDays(d,1),g++){(subs[d]||[]).filter(s=>s.orig===l.name).forEach(s=>imp.push(`${d.slice(5)} 채혈 → <strong>${esc(s.sub||'대체 없음(인원 조정)')}</strong>`));const c=sc?.leaveCells?.[l.name+'|'+d];if(c?.conflict)conf.push(`${d.slice(5)} ${esc(c.conflict)}`)}}
     const info=(imp.length?imp.join('<br>'):'<span class="hint">채혈 영향 없음</span>')+(conf.length?`<div class="leave-conflict">⚠ 근무변경 필요: ${conf.join(', ')}</div>`:'');
-    return `<tr data-leave-row="${i}"><td>${i+1}</td><td><select data-lv-field="name"><option value="">선택</option>${names.map(n=>`<option ${n===l.name?'selected':''}>${esc(n)}</option>`).join('')}</select></td><td><input type="date" data-lv-field="start" value="${esc(l.start||'')}"></td><td><input type="date" data-lv-field="end" value="${esc(l.end||'')}"></td><td><select data-lv-field="type">${(LEAVE_TYPES.includes(l.type||'연차')?LEAVE_TYPES:[...LEAVE_TYPES,l.type]).map(t=>`<option value="${t}" ${t===l.type?'selected':''}>${LEAVE_TYPE_LABEL[t]||t}</option>`).join('')}</select></td><td><input data-lv-field="reason" value="${esc(l.reason||'')}"></td><td>${l.srvId?'<span class="pill green">앱</span>':'<span class="pill">PC</span>'}</td><td class="left" style="white-space:normal;min-width:220px">${info}</td><td><button class="btn small danger" data-lv="leave-delete">삭제</button></td></tr>`;
+    return `<tr data-leave-row="${i}"><td>${i+1}</td><td><select data-lv-field="name"><option value="">선택</option>${names.map(n=>`<option ${n===l.name?'selected':''}>${esc(n)}</option>`).join('')}</select></td><td><input type="date" data-lv-field="start" min="${todayKey()}" value="${esc(l.start||'')}"></td><td><input type="date" data-lv-field="end" min="${todayKey()}" value="${esc(l.end||'')}"></td><td><select data-lv-field="type">${(LEAVE_TYPES.includes(l.type||'연차')?LEAVE_TYPES:[...LEAVE_TYPES,l.type]).map(t=>`<option value="${t}" ${t===l.type?'selected':''}>${LEAVE_TYPE_LABEL[t]||t}</option>`).join('')}</select></td><td><input data-lv-field="reason" value="${esc(l.reason||'')}"></td><td>${l.srvId?'<span class="pill green">앱</span>':'<span class="pill">PC</span>'}</td><td class="left" style="white-space:normal;min-width:220px">${info}</td><td><button class="btn small danger" data-lv="leave-delete">삭제</button></td></tr>`;
   }).join('');
   const months=[...new Set([...monthKeys(),...Object.keys(allWardDiffs()).map(k=>k.slice(0,7))])].sort();let m=state.ui.leaveMonth||months[0];if(!months.includes(m))m=months[0];
   const diffs=allWardDiffs();
@@ -2546,6 +2549,38 @@ async function publishToServer(opts={}){
 }
 /* --- 서버 직접 연결 자동 동기화 (병원 PC에서 구글 서버 연결이 되는 경우) --- */
 const DIRECT={timer:null,busy:false,status:'꺼짐'};
+// 앱에 발표한 다른 근무버전(아직 끝나지 않은 것)도 바뀌면 함께 서버로 보냄 — 지금 열어 둔 근무버전과 상관없이 1~5월 등 모두 앱에 반영
+function liveVersions(){
+  const today=todayKey(),pub=appPub(),act=state.schedule;
+  const vs=(state.scheduleVersions||[]).filter(v=>v.schedule&&v.schedule!==act&&pub[v.id]&&String(v.schedule.endDate||v.endDate||'')>=today);
+  // 같은 기간에 발표한 근무버전이 여럿이면 나중에 발표한 것만 (지금 열린 버전과 겹치면 지금 것이 우선)
+  const at=v=>String(pub[v.id].at||'');
+  const overlap=(a,b)=>!(a.endDate<b.startDate||b.endDate<a.startDate);
+  return vs.filter(v=>!(act&&isAppPublished(act)&&overlap(v.schedule,act))&&!vs.some(w=>w!==v&&overlap(w.schedule,v.schedule)&&at(w)>at(v)));
+}
+function withVersion(v,fn){
+  const saved={schedule:state.schedule,sd:state.settings.startDate,ed:state.settings.endDate,round:state.settings.round,offsets:state.offsets};
+  try{
+    state.schedule=v.schedule;state.settings.startDate=v.schedule.startDate;state.settings.endDate=v.schedule.endDate;
+    state.settings.round=Number.isFinite(Number(v.round))?Number(v.round):Number(v.schedule.round)||0;
+    const snap=(state.publishedSnapshot||{})[v.schedule.versionId||v.id];
+    if(snap&&snap.offsets)state.offsets={...(saved.offsets||{}),...snap.offsets}; // 그 근무버전 발표 때의 병동채혈 순번 위치
+    return fn();
+  }finally{state.schedule=saved.schedule;state.settings.startDate=saved.sd;state.settings.endDate=saved.ed;state.settings.round=saved.round;state.offsets=saved.offsets}
+}
+async function publishOtherVersions(){
+  const c=syncConf();c.autoPubSigs=c.autoPubSigs||{};const sent=[];
+  for(const v of liveVersions()){
+    const payload=withVersion(v,()=>buildPublishPayload());
+    const sig=pubSig(payload);if(c.autoPubSigs[v.id]===sig)continue;
+    payload.setBaseline=false;
+    await syncCall('publish',{data:payload});
+    c.autoPubSigs[v.id]=sig;sent.push(`${payload.period.start}~${payload.period.end}`);
+  }
+  saveSyncConf(c);
+  if(sent.length){syncLog('다른 근무버전도 게시: '+sent.join(', '));audit('앱 연동','다른 근무버전 게시: '+sent.join(', '))}
+  return sent;
+}
 async function directTick(){
   const c=syncConf();if(!c.url||!c.key||!c.autoDirect||DIRECT.busy)return;DIRECT.busy=true;const notes=[];
   try{
@@ -2557,6 +2592,7 @@ async function directTick(){
       if(c2.autoPubSig!==sig){await publishToServer({auto:true});notes.push('바뀐 근무표를 서버로 보냈습니다')}
       DIRECT.status='켜짐';
     }else DIRECT.status=sc?'켜짐 · 배포 기준 게시 전(가져오기만)':'켜짐 · 근무표 선택 필요';
+    try{const o=await publishOtherVersions();if(o.length)notes.push(`다른 근무버전(${o.join(', ')})도 서버로 보냈습니다`)}catch(e){notes.push('다른 근무버전 보내기 실패: '+e.message)}
     const c3=syncConf();c3.lastDirect=new Date().toISOString();saveSyncConf(c3);
   }catch(e){DIRECT.status='오류: '+e.message}
   finally{DIRECT.busy=false}
@@ -2609,6 +2645,7 @@ function bindLeaveSync(){
     const t=e.target;
     if(t.matches('[data-lv-field]')){
       const i=Number(t.closest('[data-leave-row]').dataset.leaveRow),l=state.leaves[i],f=t.dataset.lvField;if(!l)return;
+      if((f==='start'||f==='end')&&t.value&&t.value<todayKey()){toast('지난 날짜로는 휴가를 등록할 수 없습니다');render();return}
       l[f]=t.value;
       if(f==='start'&&(!l.end||l.end<l.start))l.end=l.start;
       if(f==='end'&&l.end&&l.start&&l.end<l.start)l.start=l.end;
