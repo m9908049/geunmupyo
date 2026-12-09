@@ -1039,6 +1039,7 @@ function approveSheet(r) {
 
 async function aSettings() {
   const ast = await rpc('admin_alert_status').catch(() => null);
+  const feed = await rpc('blood_feed_admin', { p_action: 'get' }).catch(() => null);
   const active = S.staff.filter((x) => x.active);
   return {
     html: `<div class="card"><h3>병동채혈 (전체 직원)</h3>
@@ -1055,13 +1056,42 @@ async function aSettings() {
     <div class="card"><h3>알림 테스트</h3>
       <div class="row"><button class="b" id="tpAll">전체에게 테스트 알림 보내기</button></div>
       <div class="row" style="margin-top:8px"><select id="tpOne" class="grow">${active.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="b sec" id="tpGo">이 사람에게 보내기</button></div>
-      ${alertStatusCard(ast)}</div>`,
+      ${alertStatusCard(ast)}</div>
+    ${feed ? `<div class="card"><h3>외부 연동 — 병동채혈 명단 (읽기 전용)</h3>
+      <p class="muted">다른 과·다른 앱이 날짜별 병동채혈자 명단(순서·이름·대체 여부)만 가져갈 수 있게 합니다. 다른 정보와 표는 열리지 않습니다. 조회는 어제~7일 뒤까지만 됩니다.</p>
+      <label style="display:flex;gap:10px;align-items:center;margin:6px 0"><input type="checkbox" id="feedOn" style="width:auto" ${feed.enabled ? 'checked' : ''}> <b>연동 사용</b></label>
+      <div class="muted" style="font-size:13px;line-height:1.7">
+        ① 서버 주소: <code style="user-select:all">${esc(C.url)}</code><br>
+        ② 공개 키(anon): <code style="user-select:all;word-break:break-all">${esc(C.key)}</code><br>
+        ③ 연동 키: <code id="feedKey" style="word-break:break-all">••••••••••••</code> <button class="b sec sm" id="feedShow" type="button">보기</button> <button class="b sec sm" id="feedCopy" type="button">복사</button>
+      </div>
+      <details style="margin-top:8px"><summary class="muted">상대방에게 알려 줄 사용법</summary>
+<pre style="white-space:pre-wrap;font-size:12px;background:#f6f6f6;padding:8px;border-radius:8px">POST ①/rest/v1/rpc/blood_feed
+헤더: apikey: ② / Authorization: Bearer ② / Content-Type: application/json
+본문: {"p_key": "③", "p_date": "2026-12-10"}   (p_date를 빼면 오늘)
+
+응답 예: [{"work_date":"2026-12-10","ord":1,"name":"홍길동","substitute":false}, …]
+- 순서(ord)는 병동채혈 순번, substitute=true 는 휴가·근무변경으로 들어온 대체자
+- 명단은 실시간이라 전날 17시와 당일 아침(예: 5시)에 한 번씩 가져가면 됩니다
+- 키가 틀리거나 연동이 꺼져 있으면 오류(권한 없음)</pre></details>
+      <div class="row" style="margin-top:8px"><button class="b sec" id="feedRotate" type="button">연동 키 새로 만들기</button></div>
+      <p class="muted">키가 새어 나갔거나 연동을 그만두면 [연동 키 새로 만들기]를 누르세요. 예전 키는 바로 쓸 수 없게 됩니다.</p></div>` : ''}`,
     mount: (v) => {
       $('#bloodOn', v).onchange = async (e) => {
         const val = e.target.checked;
         if (!confirm(val ? '병동채혈을 근무표에 보이고 채혈 알림을 켤까요?' : '병동채혈을 근무표에서 숨기고 채혈 알림을 끌까요?')) { e.target.checked = !val; return; }
         try { await rpc('set_setting', { p_key: 'blood_enabled', p_value: String(val) }); S.bloodGlobal = val; S.bloodOn = val && S.me.blood_view !== false; toast('저장했습니다'); } catch (err) { toast(errText(err)); e.target.checked = !val; }
       };
+      if ($('#feedOn', v)) {
+        let fk = feed.key;
+        $('#feedOn', v).onchange = async (e) => { try { const r = await rpc('blood_feed_admin', { p_action: e.target.checked ? 'on' : 'off' }); toast(r.enabled ? '연동을 켰습니다' : '연동을 껐습니다'); } catch (err) { toast(errText(err)); e.target.checked = !e.target.checked; } };
+        $('#feedShow', v).onclick = () => { $('#feedKey', v).textContent = fk; };
+        $('#feedCopy', v).onclick = async () => { try { await navigator.clipboard.writeText(fk); toast('연동 키를 복사했습니다'); } catch { $('#feedKey', v).textContent = fk; toast('길게 눌러 복사하세요'); } };
+        $('#feedRotate', v).onclick = async () => {
+          if (!confirm('연동 키를 새로 만들까요? 지금 키를 쓰는 앱은 새 키로 바꿀 때까지 명단을 못 가져갑니다.')) return;
+          try { const r = await rpc('blood_feed_admin', { p_action: 'rotate' }); fk = r.key; $('#feedKey', v).textContent = fk; toast('새 키를 만들었습니다'); } catch (err) { toast(errText(err)); }
+        };
+      }
       $('#formSave', v).onclick = async (e) => {
         busy(e.target, true);
         try {
