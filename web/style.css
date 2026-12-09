@@ -105,3 +105,6 @@ table.t th,table.t td{border-bottom:1px solid var(--line);padding:6px 4px;text-a
 p .pn{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px}p .po{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px}
 
 .b.evbtn.ev-d{background:#FBC02D;color:#3E2723;border-color:#FBC02D}.b.evbtn.ev-p{background:#FF80AB;color:#880E4F;border-color:#FF80AB}
+
+/* 달력 세로줄 (요일 사이) */
+.cal-week>.cal-cell+.cal-cell{border-left:1px solid var(--line)}
