@@ -916,7 +916,7 @@ function validateState(){const issues=[],r={...DEFAULT_RULES,...(state.rules||{}
 function renderStaff(){
   sortStaffList();
   const rows=state.staff.map((s,i)=>`<tr data-staff-row="${i}"><td>${i+1}</td><td><input data-staff-field="id" value="${esc(s.id)}"></td><td><input data-staff-field="name" value="${esc(s.name)}"></td><td><select data-staff-field="part"><option value="">선택</option>${[...PARTS,...(s.part&&!PARTS.includes(s.part)?[s.part]:[])].map(x=>`<option value="${esc(x)}" ${s.part===x?'selected':''}>${esc(x)}</option>`).join('')}</select></td><td><input type="date" data-staff-field="dutyStart" value="${s.dutyStart||''}"></td><td><input type="date" data-staff-field="contractEnd" value="${s.contractEnd||''}"></td><td><select data-staff-field="active"><option value="true" ${s.active?'selected':''}>재직</option><option value="false" ${!s.active?'selected':''}>제외</option></select></td><td><div class="row-actions"><button class="btn icon" title="위로" data-action="staff-up">↑</button><button class="btn icon" title="아래로" data-action="staff-down">↓</button><button class="btn icon danger" title="삭제" data-action="staff-delete">×</button></div></td></tr>`).join('');
-  return viewHeader('직원 명단','사번, 이름, 소속파트, 당직시작일, 계약 종료일, 재직 상태를 관리합니다.',`<button class="btn primary" data-action="staff-add">직원 추가</button>`)+`
+  return viewHeader('직원 명단','사번, 이름, 소속파트, 당직시작일, 계약 종료일, 재직 상태를 관리합니다.',`<button class="btn" data-action="roster-sync">앱에 지금 반영</button><button class="btn primary" data-action="staff-add">직원 추가</button>`)+`
   <section class="card"><div class="toolbar"><div class="toolbar-left"><span class="pill green">재직 ${state.staff.filter(s=>s.active).length}명</span><span class="pill">당직시작일 지정 ${state.staff.filter(s=>s.dutyStart).length}명</span><span class="pill">계약직 ${state.staff.filter(s=>s.contractEnd).length}명</span></div><div class="hint"><span class="kbd">Alt</span> + <span class="kbd">↑/↓</span> 로 선택 행 이동</div></div>
   <div class="table-wrap"><table class="data-table"><thead><tr><th style="width:48px">순번</th><th>사번</th><th>이름</th><th>소속파트</th><th>당직시작일</th><th>계약 종료일</th><th>상태</th><th style="width:130px">이동/삭제</th></tr></thead><tbody>${rows}</tbody></table></div>
   <p class="hint">이름 수정 시 조 편성 및 변경요청에 적힌 동일 이름도 함께 바뀝니다. 당직시작일이 지정된 경우 해당 날짜 이전에는 평일 주간(D)만 표기되고 당직·순환근무에는 당직시작일 이후부터 투입됩니다.</p></section>`;
@@ -2167,6 +2167,7 @@ function bindView(){bindPersonComboEvents();if(bindView.bound)return;bindView.bo
     if(action==='advance-rotation'){advanceRotation(1);return}if(action==='rotation-undo'){if(state.settings.round>0)advanceRotation(-1);else toast('첫 순번입니다.');return}
     if(action==='export-backup'){exportBackup();return}if(action==='export-schedule'){exportSchedule();return}if(action==='export-approval'){exportApproval();return}if(action==='export-design-excel'){withPublished(exportDesignApprovalExcel);return}if(action==='reset-published'){if(!confirm('현재 조편성 순서와 휴가를 발표 기준으로 다시 저장할까요? (결재문서의 병동채혈이 바뀝니다)'))return;const vid=state.schedule?.versionId||'v';if(state.publishedSnapshot)delete state.publishedSnapshot[vid];publishedSnap(true);render();return}if(action==='export-attendance'){exportAttendance();return}if(action==='export-history'){exportHistory();return}if(action==='print'){window.print();return}
     if(action==='rules-reset'){if(await confirmBox('편성 로직 기본값 복원','편성 로직과 문서 표시 설정을 초기 기본값으로 되돌립니다.','복원')){state.rules=structuredClone(DEFAULT_RULES);clearGenerated('편성 로직 기본값 복원');saveState();render()}return}
+    if(action==='roster-sync'){btn.disabled=true;try{const m=await syncRosterIfChanged(true);toast(m||'직원명단을 앱과 맞췄습니다 (새로 만들 계정 없음)')}catch(e){toast('앱 반영 실패: '+e.message)}finally{btn.disabled=false}return}
     if(action==='staff-add'){state.staff.push({id:'',name:`신규직원${state.staff.length+1}`,dutyStart:'',contractEnd:'',active:true});sortStaffList();clearGenerated('직원 추가');saveState();render();return}
     const sr=btn.closest('[data-staff-row]');if(sr){const i=Number(sr.dataset.staffRow);if(action==='staff-up')swapStaff(i,-1);if(action==='staff-down')swapStaff(i,1);if(action==='staff-delete'){const s=state.staff[i];if(await confirmBox('직원 삭제',`${esc(s.name)} 직원을 명단과 모든 조에서 삭제합니다.`,'삭제')){state.staff.splice(i,1);Object.keys(state.groups).forEach(k=>state.groups[k]=state.groups[k].filter(n=>n!==s.name));state.changes=state.changes.filter(c=>c.exclude!==s.name&&c.include!==s.name);clearGenerated('직원 삭제');audit('직원 삭제',s.name);saveState();render()}}return}
     if(action==='group-add'){const key=btn.dataset.group,sel=document.querySelector(`[data-new-group="${CSS.escape(key)}"]`),name=sel?.value;if(!name)return toast('추가할 이름을 선택하세요.');if(state.groups[key].includes(name))return toast('이미 이 조에 등록된 이름입니다.');state.groups[key].push(name);clearGenerated(`${key} 구성 변경`);audit('조 편성',`${key}에 ${name} 추가`);saveState();render();return}
@@ -2581,6 +2582,18 @@ async function publishOtherVersions(){
   if(sent.length){syncLog('다른 근무버전도 게시: '+sent.join(', '));audit('앱 연동','다른 근무버전 게시: '+sent.join(', '))}
   return sent;
 }
+// 직원명단이 바뀌면 근무표 발표와 상관없이 앱 계정·이름·소속파트를 맞춤
+function rosterPayload(){return (state.staff||[]).map(s=>({name:s.name,id:String(s.id||'').trim(),active:s.active!==false,part:s.part||''}))}
+async function syncRosterIfChanged(force=false){
+  const roster=rosterPayload(),sig=strHash(JSON.stringify(roster)),c=syncConf();
+  if(!force&&c.rosterSig===sig)return '';
+  const j=await syncCall('roster',{roster});
+  const c2=syncConf();c2.rosterSig=sig;saveSyncConf(c2);
+  const fails=(j.accFailed||[]).map(f=>typeof f==='string'?f:`${f.emp_no||f.name||''} ${f.error||''}`);
+  const msg=`직원명단 앱 반영${j.created?` · 새 계정 ${j.created}명`:''}${j.noEmp&&j.noEmp.length?` · 사번 없음: ${j.noEmp.join(', ')}`:''}${fails.length?` · 계정 실패: ${fails.join(', ')}`:''}`;
+  syncLog(msg);audit('앱 연동',msg);
+  return j.created||fails.length||(j.noEmp&&j.noEmp.length)?msg:'';
+}
 async function directTick(){
   const c=syncConf();if(!c.url||!c.key||!c.autoDirect||DIRECT.busy)return;DIRECT.busy=true;const notes=[];
   try{
@@ -2592,6 +2605,7 @@ async function directTick(){
       if(c2.autoPubSig!==sig){await publishToServer({auto:true});notes.push('바뀐 근무표를 서버로 보냈습니다')}
       DIRECT.status='켜짐';
     }else DIRECT.status=sc?'켜짐 · 배포 기준 게시 전(가져오기만)':'켜짐 · 근무표 선택 필요';
+    try{const r=await syncRosterIfChanged();if(r)notes.push(r)}catch(e){notes.push('직원명단 앱 등록 실패: '+e.message)}
     try{const o=await publishOtherVersions();if(o.length)notes.push(`다른 근무버전(${o.join(', ')})도 서버로 보냈습니다`)}catch(e){notes.push('다른 근무버전 보내기 실패: '+e.message)}
     const c3=syncConf();c3.lastDirect=new Date().toISOString();saveSyncConf(c3);
   }catch(e){DIRECT.status='오류: '+e.message}

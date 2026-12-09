@@ -133,6 +133,18 @@
         if (error) throw new Error(error.message);
         return j;
       }
+      if (action === 'roster') {
+        // 직원명단만 앱과 맞춤 (근무표 발표와 상관없이): 계정 만들기 → 이름·재직 → 소속파트
+        const roster = data.roster || [];
+        const acc = await ensureAccounts(roster);
+        const { data: rs, error: re } = await sb.rpc('sync_roster', {
+          p: roster.map((s) => ({ emp: String(s.id || '').trim(), name: s.name, active: s.active !== false })),
+        });
+        if (re) throw new Error('직원명단 맞추기 실패: ' + re.message);
+        await sb.rpc('sync_roster_parts', { p: roster.map((s) => ({ emp: String(s.id || '').trim(), part: s.part || '' })) });
+        const noEmp = roster.filter((s) => s.name && s.active !== false && !String(s.id || '').trim()).map((s) => s.name);
+        return { ok: true, created: acc.created, accFailed: acc.failed, roster: rs, noEmp };
+      }
       if (action === 'publish') {
         const p = data.data;
         // 직원명단(기본 명단) 전체를 앱과 맞춤: 계정 만들기 → 이름·사용 여부 맞추기 → 근무 게시
@@ -162,6 +174,6 @@
   cloud(serverAt ? '서버와 연결됨' : '서버에 아직 데이터 없음');
   closeOverlay();
   const sc = document.createElement('script');
-  sc.src = 'program.js?v=25';
+  sc.src = 'program.js?v=26';
   document.body.appendChild(sc);
 })();
