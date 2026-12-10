@@ -239,6 +239,15 @@ async function refreshCounts() {
 }
 
 /* ───── 시작 ───── */
+// 알림 종류 → 이동할 탭 (서버 dispatch의 routeFor와 같은 규칙)
+function notiRoute(t = '') {
+  if (/승인 요청|취소 요청|대체자|지정해/.test(t)) return isAdmin() ? '#admin' : '#swap';
+  if (/채혈/.test(t)) return '#all';
+  if (/사인|근무변경|상대방/.test(t)) return '#swap';
+  if (/휴가|일정/.test(t)) return '#leave';
+  if (/근무표/.test(t)) return '#all';
+  return '#home';
+}
 // 앱을 열면 아이콘 숫자 지우고 '읽음' 처리
 function seenNotifications() {
   try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* 지원 안 함 */ }
@@ -448,7 +457,7 @@ async function vHome() {
     </div>
     <div class="card"><h3>최근 알림</h3>
       <p class="muted" style="margin-top:-4px">잠금 화면에는 알림 종류만 보이고, 자세한 내용은 여기에서 확인합니다. (최근 60일)</p>
-      ${(noti || []).length ? `<div id="notiList">${noti.map((n, k) => `<div class="day"${k >= 5 ? ' data-more style="display:none"' : ''}><div class="d" style="font-size:12px">${ago(n.created_at)}</div><div><b>${esc(n.title)}</b><div class="muted">${esc(n.body)}</div></div></div>`).join('')}</div>${noti.length > 5 ? '<button class="b sec sm" id="notiMore" style="margin-top:6px">더 보기</button>' : ''}` : '<p class="muted">받은 알림이 없습니다.</p>'}
+      ${(noti || []).length ? `<div id="notiList">${noti.map((n, k) => `<div class="day" data-goto="${notiRoute(n.title)}" style="cursor:pointer${k >= 5 ? ';display:none' : ''}"${k >= 5 ? ' data-more' : ''}><div class="d" style="font-size:12px">${ago(n.created_at)}</div><div><b>${esc(n.title)}</b><div class="muted">${esc(n.body)}</div></div></div>`).join('')}</div>${noti.length > 5 ? '<button class="b sec sm" id="notiMore" style="margin-top:6px">더 보기</button>' : ''}` : '<p class="muted">받은 알림이 없습니다.</p>'}
     </div>
     <div class="card"><h3>폰 캘린더에 추가</h3>
       <p class="muted">승인된 근무·휴가가 휴대폰 캘린더에 자동으로 표시됩니다.</p>
@@ -460,6 +469,7 @@ async function vHome() {
     mount: (v) => {
       const on = $('#pushOn', v); if (on) on.onclick = () => enablePush().catch((e) => toast(errText(e)));
       const t = $('#pushTest', v); if (t) t.onclick = async () => { try { await rpc('test_push'); ping(); toast('잠시 후 알림이 옵니다'); } catch (e) { toast(errText(e)); } };
+      $$('[data-goto]', v).forEach((x) => x.onclick = () => { location.hash = x.dataset.goto; });
       const nm = $('#notiMore', v); if (nm) nm.onclick = () => { $$('[data-more]', v).forEach((x) => { x.style.display = ''; }); nm.remove(); };
       $('#calMe', v).onclick = () => calendarSheet(true);
       $('#calAll', v).onclick = () => calendarSheet(false);

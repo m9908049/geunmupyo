@@ -2,6 +2,18 @@
 import webpush from "npm:web-push@3.6.7";
 import { cors, json, serviceClient } from "../_shared/util.ts";
 
+// 알림을 누르면 목적에 맞는 탭으로: 승인할 일 → 관리, 채혈 → 전체 근무, 근무변경 → 근무변경, 휴가 → 휴가·일정, 내일 근무 → 내 근무
+function routeFor(title: string, url: string | null): string {
+  if (url && url.includes("#")) return url;
+  const t = title || "";
+  if (/승인 요청|취소 요청|대체자|지정해/.test(t)) return "./#admin";
+  if (/채혈/.test(t)) return "./#all";
+  if (/사인|근무변경|상대방/.test(t)) return "./#swap";
+  if (/휴가|일정/.test(t)) return "./#leave";
+  if (/근무표/.test(t)) return "./#all";
+  return "./#home";
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const pub = Deno.env.get("VAPID_PUBLIC_KEY") ?? "";
@@ -33,7 +45,7 @@ Deno.serve(async (req) => {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           // 잠금화면에 이름·날짜가 보이지 않게: 제목(종류)만, 내용은 앱 [내 근무 › 최근 알림]에서
-          JSON.stringify({ title: row.title, body: "앱을 열어 확인하세요 (내 근무 › 최근 알림)", url: row.url, tag: `n${row.id}`, badge: Number(badge) || 1 }),
+          JSON.stringify({ title: row.title, body: "앱을 열어 확인하세요 (내 근무 › 최근 알림)", url: routeFor(row.title, row.url), tag: `n${row.id}`, badge: Number(badge) || 1 }),
           { TTL: 60 * 60 * 24, urgency: "high" },
         );
         results.push("ok");
