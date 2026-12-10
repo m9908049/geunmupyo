@@ -5,6 +5,8 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (event) => {
   let d = {};
   try { d = event.data ? event.data.json() : {}; } catch { d = { title: 'KU LabDuty', body: event.data && event.data.text() }; }
+  // 앱 아이콘에 안 읽은 알림 수 (지원하는 폰만: 아이폰 홈 화면 앱, 일부 안드로이드)
+  try { if (self.navigator.setAppBadge && d.badge) self.navigator.setAppBadge(d.badge); } catch (e) { /* 지원 안 함 */ }
   event.waitUntil(self.registration.showNotification(d.title || 'KU LabDuty', {
     body: d.body || '',
     icon: 'icon-192.png',

@@ -239,6 +239,12 @@ async function refreshCounts() {
 }
 
 /* ───── 시작 ───── */
+// 앱을 열면 아이콘 숫자 지우고 '읽음' 처리
+function seenNotifications() {
+  try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* 지원 안 함 */ }
+  if (sb && S.me && !EMERGENCY) sb.rpc('mark_noti_seen').then(() => {}, () => {});
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') seenNotifications(); });
 async function boot() {
   await pickServer();
   if (!sb) { $('#view').innerHTML = '<div class="card">서버 설정 전입니다. 관리자에게 문의하세요.</div>'; return; }
@@ -262,6 +268,7 @@ async function afterLogin(user) {
     return;
   }
   $('#who').textContent = `${S.me.name}${isAdmin() || S.me.role === 'leader' ? ' · ' + ROLES[S.me.role] : ''}`;
+  seenNotifications();
   $('#who').onclick = () => { location.hash = '#home'; route(); };
   S.month = monthOf(today());
   subscribeRealtime();

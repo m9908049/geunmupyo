@@ -25,13 +25,15 @@ Deno.serve(async (req) => {
   let sent = 0;
   for (const row of rows ?? []) {
     const { data: subs } = await sb.from("push_subs").select("*").eq("staff_id", row.staff_id);
+    // 앱 아이콘 숫자: 마지막으로 앱을 연 뒤 받은 알림 수
+    const { data: badge } = await sb.rpc("unread_count", { p_staff: row.staff_id });
     const results: string[] = [];
     for (const s of subs ?? []) {
       try {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           // 잠금화면에 이름·날짜가 보이지 않게: 제목(종류)만, 내용은 앱 [내 근무 › 최근 알림]에서
-          JSON.stringify({ title: row.title, body: "앱을 열어 확인하세요 (내 근무 › 최근 알림)", url: row.url, tag: `n${row.id}` }),
+          JSON.stringify({ title: row.title, body: "앱을 열어 확인하세요 (내 근무 › 최근 알림)", url: row.url, tag: `n${row.id}`, badge: Number(badge) || 1 }),
           { TTL: 60 * 60 * 24, urgency: "high" },
         );
         results.push("ok");
