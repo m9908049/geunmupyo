@@ -22,6 +22,9 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  // 알림을 눌러 앱으로 들어가면 아이콘 숫자와 남은 알림 지우기
+  try { if (self.navigator.clearAppBadge) self.navigator.clearAppBadge(); } catch (e) { /* 지원 안 함 */ }
+  event.waitUntil(self.registration.getNotifications().then((ns) => ns.forEach((n) => n.close())).catch(() => {}));
   const url = new URL((event.notification.data && event.notification.data.url) || './', self.registration.scope).href;
   event.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
