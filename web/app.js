@@ -850,12 +850,17 @@ async function vSwap() {
     const reqDay = (r) => { const t = new Date(new Date(r.created_at).getTime() + 9 * 3600e3); return t.toISOString().slice(0, 10); };
     const rows = swapRows(list, (x) => reqDay(x.r) >= mf && reqDay(x.r) <= mt);
     const monthOk = [...new Set(rows.filter((x) => x.r.status === 'approved').map((x) => x.r.id))];
+    // 근무일 기준 이 달 근무변경 명단 (승인·반영된 것)
+    const workRows = swapRows(list, (x) => x.date >= mf && x.date <= mt && x.r.status === 'approved');
+    const workList = `<button class="b sec full" id="workToggle" type="button" style="justify-content:space-between;display:flex;margin-top:8px">이 달 근무변경 명단 · 근무일 기준 (${workRows.length}건)<span>${S.swapWorkOpen ? '접기 ▲' : '펼치기 ▼'}</span></button>
+      ${S.swapWorkOpen ? `<div style="margin-top:10px">${workRows.length ? `<div style="overflow-x:auto"><table class="t"><tr><th>근무일</th><th>근무</th><th>원래 근무자</th><th>바뀐 근무자</th></tr>
+        ${workRows.map((x) => `<tr><td class="${dayClass(x.date)}" style="white-space:nowrap">${kd(x.date)}</td><td><span class="chip" style="background:${typeOf(x.type).color}">${esc(x.type)}</span></td><td>${esc(nameOf(x.from))}</td><td><b>${esc(nameOf(x.to))}</b></td></tr>`).join('')}</table></div>` : '<p class="muted">이 달 근무일에 승인·반영된 근무변경이 없습니다.</p>'}</div>` : ''}`;
     adminCard = `<div class="card" data-scope="month">${monthBar('sm')}
       <button class="b sec full" id="monthToggle" type="button" style="justify-content:space-between;display:flex">이 달 신청한 근무변경 (${rows.length}건)<span>${S.swapMonthOpen ? '접기 ▲' : '펼치기 ▼'}</span></button>
       ${S.swapMonthOpen ? `<div style="margin-top:10px">
       ${monthOk.length ? `<button class="b full" data-printmonth="${monthOk.join(',')}" style="margin:2px 0 8px">이 달 신청·승인 건 한 번에 출력 (${monthOk.length}건) — 결재용</button>` : ''}
       ${pickBar('month', rows.some((x) => printable(x.r)))}
-      ${rows.length ? rows.map((x) => swapRowHtml(x, printBtn(x) + ' ' + cancelBtn(x) + (canApprove(x.r) && x.date === x.r.give_date ? ' <a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : ''))).join('') : '<p class="muted">이 달에 신청한 근무변경이 없습니다.</p>'}</div>` : ''}</div>`;
+      ${rows.length ? rows.map((x) => swapRowHtml(x, printBtn(x) + ' ' + cancelBtn(x) + (canApprove(x.r) && x.date === x.r.give_date ? ' <a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : ''))).join('') : '<p class="muted">이 달에 신청한 근무변경이 없습니다.</p>'}</div>` : ''}${workList}</div>`;
   }
   return {
     html: `<button class="b full" id="newSwap" style="margin:0 0 12px">+ 근무변경 신청</button>
@@ -889,6 +894,7 @@ async function vSwap() {
       });
       $('#newSwap', v).onclick = newSwapSheet;
       const mt = $('#monthToggle', v); if (mt) mt.onclick = () => { S.swapMonthOpen = !S.swapMonthOpen; render(); };
+      const wt = $('#workToggle', v); if (wt) wt.onclick = () => { S.swapWorkOpen = !S.swapWorkOpen; render(); };
       $$('[data-sign]', v).forEach((b) => b.onclick = () => signSheet(list.find((r) => r.id === Number(b.dataset.sign))));
       $$('[data-cancel]', v).forEach((b) => b.onclick = async () => {
         const ok = b.dataset.approved
