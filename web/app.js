@@ -1201,6 +1201,9 @@ async function aSettings() {
         ② 공개 키(anon): <code style="user-select:all;word-break:break-all">${esc(C.key)}</code><br>
         ③ 연동 키: <code id="feedKey" style="word-break:break-all">••••••••••••</code> <button class="b sec sm" id="feedShow" type="button">보기</button> <button class="b sec sm" id="feedCopy" type="button">복사</button>
       </div>
+      <label style="margin-top:8px">휴가·파트 일정을 대시보드에 공개할 파트 (쉼표로 구분, 비우면 공개 안 함)</label>
+      <div class="row" style="gap:6px"><input id="feedParts" value="${esc(feed.parts || '')}" placeholder="예: 혈액검사실" class="grow"><button class="b sec sm" id="feedPartsSave" type="button">저장</button></div>
+      <p class="muted" style="margin-top:4px">근무표(야간·주말·채혈)와 진단검사의학과 일정은 모두 공개되고, 사번은 내보내지 않습니다. 전체 사용법은 저장소 docs/외부연동_명세서.md</p>
       <details style="margin-top:8px"><summary class="muted">상대방에게 알려 줄 사용법</summary>
 <pre style="white-space:pre-wrap;font-size:12px;background:#f6f6f6;padding:8px;border-radius:8px">POST ①/rest/v1/rpc/blood_feed
 헤더: apikey: ② / Authorization: Bearer ② / Content-Type: application/json
@@ -1222,6 +1225,7 @@ async function aSettings() {
         let fk = feed.key;
         $('#feedOn', v).onchange = async (e) => { try { const r = await rpc('blood_feed_admin', { p_action: e.target.checked ? 'on' : 'off' }); toast(r.enabled ? '연동을 켰습니다' : '연동을 껐습니다'); } catch (err) { toast(errText(err)); e.target.checked = !e.target.checked; } };
         $('#feedShow', v).onclick = () => { $('#feedKey', v).textContent = fk; };
+        $('#feedPartsSave', v).onclick = async () => { try { const r = await rpc('blood_feed_admin', { p_action: 'parts', p_value: $('#feedParts', v).value.trim() }); $('#feedParts', v).value = r.parts || ''; toast('공개 파트를 저장했습니다'); } catch (err) { toast(errText(err)); } };
         $('#feedCopy', v).onclick = async () => { try { await navigator.clipboard.writeText(fk); toast('연동 키를 복사했습니다'); } catch { $('#feedKey', v).textContent = fk; toast('길게 눌러 복사하세요'); } };
         $('#feedRotate', v).onclick = async () => {
           if (!confirm('연동 키를 새로 만들까요? 지금 키를 쓰는 앱은 새 키로 바꿀 때까지 명단을 못 가져갑니다.')) return;
