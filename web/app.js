@@ -633,9 +633,9 @@ async function vAll() {
     ${lv.filter((l) => l.staff_id === S.me.id && l.leave_date >= today()).map((l) => `<div class="item row"><div class="grow"><span class="chip leave">내 휴가</span> ${esc(leaveLabel(l.kind))}${l.sub_staff_id ? `<span class="muted"> · 채혈 대체 ${esc(nameOf(l.sub_staff_id))}</span>` : ''}</div><button class="b sec sm" data-lvdel="${l.id}" type="button">휴가 취소</button></div>`).join('')}
     ${duty.length ? duty.map((x) => `<div class="item row"${x.staff_id === S.me.id ? ' style="background:#FAECE7;border-radius:8px"' : ''}><span class="chip" style="background:${x.staff_id === S.me.id ? myColor(x.shift_type) : typeOf(x.shift_type).color};min-width:44px;text-align:center">${esc(x.shift_type)}</span>
       <div class="grow">${who(x)}<div class="muted">${esc(typeOf(x.shift_type).description || '')}</div></div></div>`).join('') : '<p class="muted">야간·주말 근무 없음</p>'}
-    ${blood.length ? `<div class="item"><span class="chip" style="background:${typeOf(blood[0].shift_type).color}">${esc(blood[0].shift_type)} ${blood.length}명${trainees.length ? ` + 교육 ${trainees.length}명` : ''}</span>
+    ${blood.length ? `<div class="item"><span class="chip" style="background:${typeOf(blood[0].shift_type).color}">${esc(blood[0].shift_type)} ${blood.length}명</span>
       <div style="margin-top:4px">${blood.map((x, k) => `${k + 1}.${bloodWho(x)}`).join(' ')}</div>
-      ${trainees.length ? `<div style="margin-top:4px"><span class="chg" style="background:#FFF3C4;color:#7A5B00;padding:1px 6px;border-radius:6px">교육</span> ${trainees.map((x) => x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))).join(', ')} <span class="muted">(정원 외 추가 인원)</span></div>` : ''}
+      ${trainees.length ? `<div style="margin-top:4px">${trainees.map((x) => `${x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}(교육생)`).join(' ')}</div>` : ''}
       ${pairs.length ? `<div class="chg" style="margin-top:6px">채혈 변동: ${pairs.join(' · ')}</div>` : ''}
       ${wait.length ? `<div class="muted" style="margin-top:4px">대기 순번: ${wait.map((x, k) => `${k + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''}
       ${isManager() && d >= today() ? '<div class="row" style="margin-top:8px"><button class="b sec sm" id="bloodSub">채혈자 변경 (관리자)</button></div>' : ''}</div>` : ''}
