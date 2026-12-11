@@ -60,7 +60,7 @@ const isAdmin = () => !!S.me && ['writer', 'approver1', 'approver2'].includes(S.
 // 관리 기능(출력·채혈자 변경·직원 관리 등): 근무표작성자·관리자(부팀장). 관리자(기사장)는 승인만
 const isManager = () => !!S.me && ['writer', 'approver1'].includes(S.me.role);
 const hasRole = (r) => S.staff.some((x) => x.active && x.role === r);
-// 2차 승인 단계: 기사장이 있고 알림(푸시)을 켠 경우만
+// 2차 승인 단계: 기사장(관리자)이 있으면 항상
 const has2nd = () => hasRole('approver2') && S.a2On !== false;
 // 이 요청을 내가 지금 승인할 수 있는가
 const canApprove = (r) => {
