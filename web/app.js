@@ -534,15 +534,18 @@ function dayClass(d) { const w = parse(d).getDay(); return w === 0 || (S.holiday
 
 async function vAll() {
   const [from, to] = monthRange(S.month);
-  const [shifts, leaves, queue, base, ovr, needs, evs] = await Promise.all([getShifts(addDays(from, -1), to), getLeaves(from, to),
+  const [shifts, leaves, queue, base, ovr, needs, evs, trn] = await Promise.all([getShifts(addDays(from, -1), to), getLeaves(from, to),
     S.bloodOn ? q(sb.from('blood_queue').select('*').gte('work_date', from).lte('work_date', to).order('pos')) : [],
     S.bloodOn ? q(sb.from('blood_base').select('*').gte('work_date', from).lte('work_date', to)) : [],
     S.bloodOn ? q(sb.from('blood_override').select('*').gte('work_date', from).lte('work_date', to)).catch(() => []) : [],
-    S.bloodOn ? q(sb.from('blood_need').select('*').gte('work_date', from).lte('work_date', to)).catch(() => []) : [], getEvents(from, to)]);
+    S.bloodOn ? q(sb.from('blood_need').select('*').gte('work_date', from).lte('work_date', to)).catch(() => []) : [], getEvents(from, to),
+    S.bloodOn ? q(sb.from('blood_trainee').select('*').gte('work_date', from).lte('work_date', to)).catch(() => []) : []]);
+  // 신규 병동채혈 교육생 (정원 밖 추가 인원)
+  const isTr = (id, d) => (trn || []).some((t) => t.staff_id === id && t.work_date === d);
   const evOn = (d) => evs.filter((e) => e.start_date <= d && e.end_date >= d).sort((a, b) => (a.scope === 'dept' ? 0 : 1) - (b.scope === 'dept' ? 0 : 1));
   // 병동채혈 변동: 기준(처음 게시) 대비 빠진 사람·들어온 사람
   const bloodDiff = (day) => {
-    const cur = new Set(shifts.filter((x) => x.work_date === day && typeOf(x.shift_type).is_blood).map((x) => x.staff_id));
+    const cur = new Set(shifts.filter((x) => x.work_date === day && typeOf(x.shift_type).is_blood && !isTr(x.staff_id, day)).map((x) => x.staff_id));
     const b = base.filter((x) => x.work_date === day).map((x) => x.staff_id);
     if (!b.length) return { out: [], inn: [] };
     const bs = new Set(b);
@@ -604,10 +607,12 @@ async function vAll() {
   const duty = ss.filter((x) => !typeOf(x.shift_type).is_blood);
   // 병동채혈자는 프로그램의 병동채혈 가능자 순서(그날 순번)대로 표시
   const qpos = new Map(queue.filter((x) => x.work_date === d).map((x) => [x.staff_id, x.pos]));
-  const blood = ss.filter((x) => typeOf(x.shift_type).is_blood)
+  const bloodAll = ss.filter((x) => typeOf(x.shift_type).is_blood);
+  const trainees = bloodAll.filter((x) => isTr(x.staff_id, d));
+  const blood = bloodAll.filter((x) => !isTr(x.staff_id, d))
     .sort((a, b) => (qpos.get(a.staff_id) ?? 9999) - (qpos.get(b.staff_id) ?? 9999));
   const lv = leaves.filter((l) => l.leave_date === d);
-  const busyIds = new Set(blood.map((x) => x.staff_id));
+  const busyIds = new Set(bloodAll.map((x) => x.staff_id));
   const leaveIds = new Set(lv.map((l) => l.staff_id));
   const wait = queue.filter((x) => x.work_date === d && !busyIds.has(x.staff_id) && !leaveIds.has(x.staff_id));
   const bd = bloodDiff(d);
@@ -628,8 +633,9 @@ async function vAll() {
     ${lv.filter((l) => l.staff_id === S.me.id && l.leave_date >= today()).map((l) => `<div class="item row"><div class="grow"><span class="chip leave">내 휴가</span> ${esc(leaveLabel(l.kind))}${l.sub_staff_id ? `<span class="muted"> · 채혈 대체 ${esc(nameOf(l.sub_staff_id))}</span>` : ''}</div><button class="b sec sm" data-lvdel="${l.id}" type="button">휴가 취소</button></div>`).join('')}
     ${duty.length ? duty.map((x) => `<div class="item row"${x.staff_id === S.me.id ? ' style="background:#FAECE7;border-radius:8px"' : ''}><span class="chip" style="background:${x.staff_id === S.me.id ? myColor(x.shift_type) : typeOf(x.shift_type).color};min-width:44px;text-align:center">${esc(x.shift_type)}</span>
       <div class="grow">${who(x)}<div class="muted">${esc(typeOf(x.shift_type).description || '')}</div></div></div>`).join('') : '<p class="muted">야간·주말 근무 없음</p>'}
-    ${blood.length ? `<div class="item"><span class="chip" style="background:${typeOf(blood[0].shift_type).color}">${esc(blood[0].shift_type)} ${blood.length}명</span>
+    ${blood.length ? `<div class="item"><span class="chip" style="background:${typeOf(blood[0].shift_type).color}">${esc(blood[0].shift_type)} ${blood.length}명${trainees.length ? ` + 교육 ${trainees.length}명` : ''}</span>
       <div style="margin-top:4px">${blood.map((x, k) => `${k + 1}.${bloodWho(x)}`).join(' ')}</div>
+      ${trainees.length ? `<div style="margin-top:4px"><span class="chg" style="background:#FFF3C4;color:#7A5B00;padding:1px 6px;border-radius:6px">교육</span> ${trainees.map((x) => x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))).join(', ')} <span class="muted">(정원 외 추가 인원)</span></div>` : ''}
       ${pairs.length ? `<div class="chg" style="margin-top:6px">채혈 변동: ${pairs.join(' · ')}</div>` : ''}
       ${wait.length ? `<div class="muted" style="margin-top:4px">대기 순번: ${wait.map((x, k) => `${k + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''}
       ${isManager() && d >= today() ? '<div class="row" style="margin-top:8px"><button class="b sec sm" id="bloodSub">채혈자 변경 (관리자)</button></div>' : ''}</div>` : ''}
@@ -1185,7 +1191,7 @@ function approveSheet(r) {
 async function aSettings() {
   const ast = await rpc('admin_alert_status').catch(() => null);
   const feed = await rpc('blood_feed_admin', { p_action: 'get' }).catch(() => null);
-  const usage = await rpc('admin_db_usage').catch(() => null);
+  const usage = S.me.role === 'approver1' ? await rpc('admin_db_usage').catch(() => null) : null;
   const mb = (b) => (Number(b) / 1048576).toFixed(1) + 'MB';
   const TN = { swap_requests: '근무변경 신청(서명 포함)', outbox: '알림 기록', shifts: '근무', leaves: '휴가', staff: '직원', approval_signs: '내 서명', change_log: '변경 기록', events: '일정', push_subs: '알림 폰', blood_queue: '채혈 대기 순번', blood_base: '채혈 원래 명단', blood_noted: '채혈 알림 기록', app_settings: '설정', program_state: '근무표 프로그램 저장', holidays: '공휴일', shift_types: '근무유형' };
   const usageCard = usage ? `<div class="card"><h3>서버 사용량</h3>

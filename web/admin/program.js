@@ -857,7 +857,7 @@ function reapplyChangesToSchedule(){
   });
   const leaveCells=applyLeavesToDuties(duties,activeDutyMap,schedule.dates||[]);
   const overlap={},saturdays=(schedule.dates||[]).filter(x=>x.dow===6);Object.keys(duties).forEach(n=>saturdays.forEach(x=>{const sun=addDays(x.key,1);if(duties[n][x.key]&&duties[n][sun]){overlap[n+'|'+x.key]=true;overlap[n+'|'+sun]=true}}));
-  const rules={...DEFAULT_RULES,...(schedule.rules||state.rules||{})},wardPhlebotomy={};(schedule.dates||[]).forEach(x=>{wardPhlebotomy[x.key]=effectiveGroup('병동채혈조').filter(n=>duties[n]?.[x.key]==='D'&&eligible(n,x.key)).slice(0,Math.max(1,Number(rules.wardPhlebotomyMax)||15))});
+  const rules={...DEFAULT_RULES,...(schedule.rules||state.rules||{})},wardPhlebotomy={};(schedule.dates||[]).forEach(x=>{wardPhlebotomy[x.key]=wardOrderFor(x.key).filter(n=>duties[n]?.[x.key]==='D'&&wardEligible(n,x.key)).slice(0,Math.max(1,Number(rules.wardPhlebotomyMax)||15))});
   schedule.duties=duties;schedule.activeDutyMap=activeDutyMap;schedule.changedCells=changedCells;schedule.changeLog=changeLog;schedule.warnings=warnings;schedule.overlap=overlap;schedule.wardPhlebotomy=wardPhlebotomy;schedule.leaveCells=leaveCells;schedule.updatedAt=new Date().toISOString();
   return true;
 }
@@ -922,6 +922,24 @@ function renderStaff(){
   <p class="hint">이름 수정 시 조 편성 및 변경요청에 적힌 동일 이름도 함께 바뀝니다. 당직시작일이 지정된 경우 해당 날짜 이전에는 평일 주간(D)만 표기되고 당직·순환근무에는 당직시작일 이후부터 투입됩니다.</p></section>`;
 }
 
+function traineeWeekdays(a,b){
+  if(!a||!b||b<=a)return 0;const hol=new Set(state.holidays||[]);let n=0,g=0;
+  for(let d=a;d<b&&g<400;d=addDays(d,1),g++){const w=parseDate(d).getDay();if(w>0&&w<6&&!hol.has(d))n++}
+  return n;
+}
+function traineeCard(){
+  const list=state.wardTrainees||[],today=todayKey();
+  const opts=activeNames().filter(n=>!list.some(t=>t.name===n)).map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  const rows=list.map((t,i)=>{
+    const st=!t.official?'<span class="pill">교육 중 (정식 시작일 미정)</span>':today<t.start?'<span class="pill">교육 예정</span>':today<t.official?'<span class="pill" style="background:#FFF3C4;color:#7A5B00">교육 중 · 추가 인원</span>':'<span class="pill green">병동채혈 1번</span>';
+    return `<tr data-trainee-row="${i}"><td><strong>${esc(t.name)}</strong></td><td><input type="date" value="${esc(t.start||'')}" data-trainee-field="start"></td><td><input type="date" value="${esc(t.official||'')}" data-trainee-field="official"></td><td>${t.official?`평일 ${traineeWeekdays(t.start,t.official)}일`:'-'}</td><td>${st}</td><td style="white-space:nowrap"><button class="btn small" data-action="trainee-bake" data-i="${i}" title="병동채혈조 순서에 1번으로 고정하고 교육생 목록에서 뺍니다">조 순서에 넣기</button> <button class="btn small danger" data-action="trainee-del" data-i="${i}">삭제</button></td></tr>`;
+  }).join('');
+  return `<section class="card" style="margin-top:14px"><h2 style="margin:0 0 6px">신규 병동채혈 교육생</h2>
+  <p class="hint">교육 시작일부터 정식 시작일 전날까지는 정원(월·목 10명, 화·수·금 8/7명) 밖의 <b>추가 인원</b>으로 병동채혈에 들어가고, 앱에 '교육'으로 표시됩니다(휴가·야간·오프인 날은 빠짐, 휴가 대체에는 안 쓰임). <b>정식 시작일부터 병동채혈 순서 1번</b>이 되고 기존 인원은 한 칸씩 뒤로 밀립니다. 저장하면 앱에 바로 반영됩니다. 다음 분기 근무표를 만들 때 순서를 고정하려면 [조 순서에 넣기]를 누르세요.</p>
+  <table class="table"><thead><tr><th>이름</th><th>교육 시작일</th><th>정식 시작일(1번)</th><th>교육 기간</th><th>상태</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="6" class="empty">등록된 교육생이 없습니다.</td></tr>'}</tbody></table>
+  <div class="group-foot" style="margin-top:8px;flex-wrap:wrap;gap:6px"><select data-trainee-new="name"><option value="">이름 선택</option>${opts}</select><label>교육 시작일 <input type="date" data-trainee-new="start"></label><label>정식 시작일 <input type="date" data-trainee-new="official"></label><button class="btn small primary" data-action="trainee-add">교육생 등록</button></div></section>`;
+}
+function traineeChanged(msg){if(state.schedule)reapplyChangesToSchedule();saveState(msg);render()}
 function renderGroups(){
   const options=activeNames().map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
   const cards=GROUP_META.map(meta=>{
@@ -947,7 +965,7 @@ function renderGroups(){
   .np-badge{display:inline-block;min-width:30px;margin-right:6px;padding:0 5px;border-radius:999px;background:#534AB7;color:#fff;font-size:10px;font-weight:700;line-height:17px;text-align:center;vertical-align:1px}
   .group-row.np-even .np-badge{background:#7F77DD}
   </style>
-  <div class="group-grid">${cards}</div>`;
+  <div class="group-grid">${cards}</div>${traineeCard()}`;
 }
 
 function renderRules(){
@@ -1328,7 +1346,7 @@ function generateSchedule(){
   state.changes.filter(c=>c.applied).forEach(c=>{if(!dateSet.has(c.date)){warnings.push(`변경요청 ${c.date}가 작성기간 밖임`);return}if(c.exclude&&duties[c.exclude]){const old=duties[c.exclude][c.date];duties[c.exclude][c.date]='';changedCells[c.exclude+'|'+c.date]=true;changeLog.push({...c,person:c.exclude,before:old,after:''})}if(c.include&&duties[c.include]){const old=duties[c.include][c.date];duties[c.include][c.date]=c.duty||old;changedCells[c.include+'|'+c.date]=true;changeLog.push({...c,person:c.include,before:old,after:c.duty||old})}});
   const leaveCells=applyLeavesToDuties(duties,null,dates);
   const overlap={};names.forEach(n=>saturdays.forEach(x=>{const sun=addDays(x.key,1);if(duties[n][x.key]&&duties[n][sun]){overlap[n+'|'+x.key]=true;overlap[n+'|'+sun]=true}}));
-  const wardPhlebotomy={};dates.forEach(x=>{wardPhlebotomy[x.key]=effectiveGroup('병동채혈조').filter(n=>duties[n]?.[x.key]==='D'&&eligible(n,x.key)).slice(0,Math.max(1,Number(rules.wardPhlebotomyMax)||15))});
+  const wardPhlebotomy={};dates.forEach(x=>{wardPhlebotomy[x.key]=wardOrderFor(x.key).filter(n=>duties[n]?.[x.key]==='D'&&wardEligible(n,x.key)).slice(0,Math.max(1,Number(rules.wardPhlebotomyMax)||15))});
   state.schedule={generatedAt:new Date().toISOString(),startDate:state.settings.startDate,endDate:state.settings.endDate,round:state.settings.round,rules:structuredClone(rules),staffSnapshot:state.staff.filter(s=>s.active).map(s=>({...s})),attendanceEdits:{},dates,duties,baseDuties,baseWarnings,changedCells,substitutedCells,changeLog,substitutions,backfills,warnings,overlap,wardPhlebotomy,leaveCells};
   registerScheduleVersion(state.schedule);state.ui.scheduleMonth=state.settings.startDate.slice(0,7);state.ui.attendanceMonth=state.settings.startDate.slice(0,7);
   audit('근무표 생성',`${state.settings.startDate}~${state.settings.endDate}, ${state.settings.round+1}차 순환, 변경 ${state.changes.filter(c=>c.applied).length}건 반영`);saveState('근무표를 생성했습니다.');return true;
@@ -1389,7 +1407,7 @@ function holidayApprovalSheets(){
 function phlebotomyApprovalSheets(){
   const rules={...DEFAULT_RULES,...(state.rules||{})},scheduleRules={...DEFAULT_RULES,...(state.schedule.rules||state.rules||{})},displayCount=Math.max(1,Number(scheduleRules.wardPhlebotomyMax)||15),font=Math.max(7,Math.min(14,Number(rules.approvalBodyFontSize)||9)),top=Math.max(0,Math.min(25,Number(rules.approvalMarginTop)||0)),bottom=Math.max(0,Math.min(25,Number(rules.approvalMarginBottom)||0)),noteSpace=rules.phlebotomyApprovalNoteEnabled&&String(rules.phlebotomyApprovalNote||'').trim()?18:0,datesPerPage=Math.max(8,Math.min(32,Math.floor((210-top-bottom-38-noteSpace)/(5.8*(font/9)))));
   const chunks=[];for(let i=0;i<state.schedule.dates.length;i+=datesPerPage)chunks.push(state.schedule.dates.slice(i,i+datesPerPage));
-  return chunks.map((ds,page)=>`<article class="approval-sheet phlebotomy-sheet" style="${documentStyle('approval')}"><div class="approval-title">채 혈 근 무 표</div><div class="approval-meta period-only"><span>${dateLabel(ds[0].key)} ~ ${dateLabel(ds.at(-1).key)}${chunks.length>1?` · ${page+1}/${chunks.length}`:''}</span></div><table class="approval-table"><thead><tr><th style="width:11mm">일자</th><th style="width:8mm">요일</th>${Array.from({length:displayCount},(_,i)=>`<th>${i+1}</th>`).join('')}</tr></thead><tbody>${ds.map(x=>{const list=state.schedule.wardPhlebotomy[x.key]||[],regHol=isRegisteredHoliday(x),dowClass=regHol?'registered-holiday':x.dow===0?'sun':x.dow===6?'sat':'';return `<tr class="${regHol?'registered-holiday':''}"><td>${x.key.slice(5).replace('-','/')}</td><td class="${dowClass}">${x.dayName}</td>${Array.from({length:displayCount},(_,i)=>`<td style="${!regHol&&!x.isHoliday&&i<wardNeed(x,scheduleRules)?'background:#dff1df':''}">${esc(list[i]||'')}</td>`).join('')}</tr>`}).join('')}</tbody></table>${approvalNote('phlebotomyApprovalNoteEnabled','phlebotomyApprovalNote')}</article>`).join('');
+  return chunks.map((ds,page)=>`<article class="approval-sheet phlebotomy-sheet" style="${documentStyle('approval')}"><div class="approval-title">채 혈 근 무 표</div><div class="approval-meta period-only"><span>${dateLabel(ds[0].key)} ~ ${dateLabel(ds.at(-1).key)}${chunks.length>1?` · ${page+1}/${chunks.length}`:''}</span></div><table class="approval-table"><thead><tr><th style="width:11mm">일자</th><th style="width:8mm">요일</th>${Array.from({length:displayCount},(_,i)=>`<th>${i+1}</th>`).join('')}</tr></thead><tbody>${ds.map(x=>{const raw=state.schedule.wardPhlebotomy[x.key]||[],need=isRegisteredHoliday(x)?0:wardNeed(x,scheduleRules),tr=wardTraineesOn(x),list=[...raw.slice(0,need),...tr.map(n=>({tr:n})),...raw.slice(need)],regHol=isRegisteredHoliday(x),dowClass=regHol?'registered-holiday':x.dow===0?'sun':x.dow===6?'sat':'';return `<tr class="${regHol?'registered-holiday':''}"><td>${x.key.slice(5).replace('-','/')}</td><td class="${dowClass}">${x.dayName}</td>${Array.from({length:displayCount},(_,i)=>{const v=list[i];if(v&&v.tr)return `<td style="background:#FFF3C4;font-weight:700">${esc(v.tr)}<small>(교육)</small></td>`;return `<td style="${!regHol&&!x.isHoliday&&i<need?'background:#dff1df':''}">${esc(v||'')}</td>`}).join('')}</tr>`}).join('')}</tbody></table>${approvalNote('phlebotomyApprovalNoteEnabled','phlebotomyApprovalNote')}</article>`).join('');
 }
 function renderApprovalCore(){
   if(!state.schedule)return viewHeader('결재문서','제공된 견본의 야간·휴일·채혈 서식을 화면과 인쇄로 만듭니다.',`<button class="btn primary" data-action="generate">먼저 근무표 생성</button>`)+`<section class="card">${empty('근무표를 먼저 생성하세요.')}</section>`;
@@ -1402,7 +1420,7 @@ function publishedSnap(create){
   state.publishedSnapshot=state.publishedSnapshot||{};
   if(!state.publishedSnapshot[vid]&&create){
     const snapNames=new Set((sc.staffSnapshot||[]).map(x=>x.name));const g0=[...(state.groups['병동채혈조']||[])];
-    state.publishedSnapshot[vid]={at:new Date().toISOString(),groups:{'병동채혈조':snapNames.size?g0.filter(n=>snapNames.has(n)):g0},offsets:{'병동채혈조':(state.offsets||{})['병동채혈조']||0},leaveIds:(state.leaves||[]).map(l=>l.id),ruleV:(typeof appPub==='function'&&appPub()[vid]&&appPub()[vid].legacy)?1:2};
+    state.publishedSnapshot[vid]={at:new Date().toISOString(),groups:{'병동채혈조':snapNames.size?g0.filter(n=>snapNames.has(n)):g0},offsets:{'병동채혈조':(state.offsets||{})['병동채혈조']||0},trainees:structuredClone(state.wardTrainees||[]),leaveIds:(state.leaves||[]).map(l=>l.id),ruleV:(typeof appPub==='function'&&appPub()[vid]&&appPub()[vid].legacy)?1:2};
     saveState();
   }
   return state.publishedSnapshot[vid]||null;
@@ -1410,17 +1428,17 @@ function publishedSnap(create){
 function withPublished(fn){
   const sc=state.schedule;if(!sc)return fn();
   const snap=publishedSnap(true);
-  const saved={schedule:sc,changes:state.changes,leaves:state.leaves,groups:state.groups,offsets:state.offsets};
+  const saved={schedule:sc,changes:state.changes,leaves:state.leaves,groups:state.groups,offsets:state.offsets,trainees:state.wardTrainees};
   try{
     state.schedule=structuredClone(sc);
     state.changes=(saved.changes||[]).filter(c=>c.preChange);
     const keep=new Set((snap&&snap.leaveIds)||[]);
     state.leaves=(saved.leaves||[]).filter(l=>keep.has(l.id));
-    if(snap){state.groups={...saved.groups,...snap.groups};state.offsets={...(saved.offsets||{}),...snap.offsets}}
+    if(snap){state.groups={...saved.groups,...snap.groups};state.offsets={...(saved.offsets||{}),...snap.offsets};state.wardTrainees=snap.trainees||[]}
     WARD_LEGACY=!(snap&&snap.ruleV>=2); // 이 규칙 전에 발표한 결재문서는 예전 인원(화·수·금 7명) 그대로
     reapplyChangesToSchedule();
     return fn();
-  }finally{WARD_LEGACY=false;state.schedule=saved.schedule;state.changes=saved.changes;state.leaves=saved.leaves;state.groups=saved.groups;state.offsets=saved.offsets}
+  }finally{WARD_LEGACY=false;state.schedule=saved.schedule;state.changes=saved.changes;state.leaves=saved.leaves;state.groups=saved.groups;state.offsets=saved.offsets;state.wardTrainees=saved.trainees}
 }
 function renderApproval(){
   const snap=publishedSnap(false);
@@ -2170,6 +2188,16 @@ function bindView(){bindPersonComboEvents();if(bindView.bound)return;bindView.bo
     if(action==='roster-sync'){btn.disabled=true;try{const m=await syncRosterIfChanged(true);toast(m||'직원명단을 앱과 맞췄습니다 (새로 만들 계정 없음)')}catch(e){toast('앱 반영 실패: '+e.message)}finally{btn.disabled=false}return}
     if(action==='staff-add'){state.staff.push({id:'',name:`신규직원${state.staff.length+1}`,dutyStart:'',contractEnd:'',active:true});sortStaffList();clearGenerated('직원 추가');saveState();render();return}
     const sr=btn.closest('[data-staff-row]');if(sr){const i=Number(sr.dataset.staffRow);if(action==='staff-up')swapStaff(i,-1);if(action==='staff-down')swapStaff(i,1);if(action==='staff-delete'){const s=state.staff[i];if(await confirmBox('직원 삭제',`${esc(s.name)} 직원을 명단과 모든 조에서 삭제합니다.`,'삭제')){state.staff.splice(i,1);Object.keys(state.groups).forEach(k=>state.groups[k]=state.groups[k].filter(n=>n!==s.name));state.changes=state.changes.filter(c=>c.exclude!==s.name&&c.include!==s.name);clearGenerated('직원 삭제');audit('직원 삭제',s.name);saveState();render()}}return}
+    if(action==='trainee-add'){
+      const g=k=>document.querySelector(`[data-trainee-new="${k}"]`)?.value||'';const name=g('name'),start=g('start'),official=g('official');
+      if(!name)return toast('교육생 이름을 선택하세요.');if(!start)return toast('교육 시작일을 넣으세요.');if(official&&official<=start)return toast('정식 시작일은 교육 시작일보다 뒤여야 합니다.');
+      state.wardTrainees=state.wardTrainees||[];if(state.wardTrainees.some(t=>t.name===name))return toast('이미 등록된 교육생입니다.');
+      state.wardTrainees.push({id:'tr'+Date.now(),name,start,official});audit('병동채혈 교육생',`${name} 교육 ${start}~${official||'미정'} 등록`);traineeChanged('교육생을 등록했습니다.');return}
+    if(action==='trainee-del'){const i=Number(btn.dataset.i),t=(state.wardTrainees||[])[i];if(!t)return;if(!await confirmBox('교육생 삭제',`${t.name} 님을 교육생 목록에서 뺍니다.\n교육 추가 인원·1번 지정이 없어지고 원래 조 순서로 돌아갑니다.`,'삭제'))return;state.wardTrainees.splice(i,1);audit('병동채혈 교육생',`${t.name} 삭제`);traineeChanged('교육생을 삭제했습니다.');return}
+    if(action==='trainee-bake'){const i=Number(btn.dataset.i),t=(state.wardTrainees||[])[i];if(!t)return;
+      if(!await confirmBox('조 순서에 넣기',`${t.name} 님을 병동채혈조 순서 1번으로 고정하고 교육생 목록에서 뺍니다.\n\n· 지금 열린 근무표 기간 전체(정식 시작일 전 날짜 포함)에 1번으로 적용됩니다.\n· 보통 다음 분기 근무표를 만들기 전에 누르세요.`,'조 순서에 넣기'))return;
+      const eff=effectiveGroup('병동채혈조').filter(n=>n!==t.name);state.groups['병동채혈조']=[t.name,...eff];state.offsets['병동채혈조']=0;state.wardTrainees.splice(i,1);
+      audit('병동채혈 교육생',`${t.name} 병동채혈조 1번으로 고정`);traineeChanged('병동채혈조 순서에 넣었습니다.');return}
     if(action==='group-add'){const key=btn.dataset.group,sel=document.querySelector(`[data-new-group="${CSS.escape(key)}"]`),name=sel?.value;if(!name)return toast('추가할 이름을 선택하세요.');if(state.groups[key].includes(name))return toast('이미 이 조에 등록된 이름입니다.');state.groups[key].push(name);clearGenerated(`${key} 구성 변경`);audit('조 편성',`${key}에 ${name} 추가`);saveState();render();return}
     if(action==='group-offset'){const key=btn.dataset.group,meta=GROUP_META.find(g=>g.key===key),len=state.groups[key].length;if(len)state.offsets[key]=((state.offsets[key]||0)+meta.step)%len;clearGenerated(`${key} 시작 순번 변경`);audit('조 순번',`${key} 다음 순번`);saveState();render();return}
     const gr=btn.closest('[data-group][data-index]');if(gr){const key=gr.dataset.group,i=Number(gr.dataset.index);if(action==='group-remove'){const name=state.groups[key][i];if(await confirmBox('조원 삭제',`${name} 님을 ${key}에서 삭제합니다.`,'삭제')){state.groups[key].splice(i,1);state.offsets[key]=0;clearGenerated(`${key} 구성 변경`);audit('조 편성',`${key}에서 ${name} 제거`);saveState();render()}}return}
@@ -2185,6 +2213,10 @@ function bindView(){bindPersonComboEvents();if(bindView.bound)return;bindView.bo
     if(t.matches('[data-ui]')){state.ui[t.dataset.ui]=t.value;saveState();render();return}
     if(t.matches('[data-rule]')){const key=t.dataset.rule;state.rules=state.rules||structuredClone(DEFAULT_RULES);if(t.type==='checkbox')state.rules[key]=t.checked;else if(t.type==='number')state.rules[key]=Math.max(Number(t.min)||0,Math.min(Number(t.max)||999,Number(t.value)||0));else state.rules[key]=String(t.value??'');const schedulingKeys=new Set(['nightNextDayOff','weekendConflictCheck','excludeMicroSaturday','excludeMicroSunday','excludeEmergencySaturday','excludeEmergencySunday','enableNightGroup','enableExceptionGroup','enableEmergencyPartGroup','enablePhlebotomyRoomGroup','enableTransportGroup','enableMicroGroup','enableHolidayPartGroup','wardPhlebotomyMax','wardPhlebotomyMonThu','wardPhlebotomyTueWedFri']);if(schedulingKeys.has(key))clearGenerated('편성 로직 변경');audit('설정 변경',`${key} 변경`);saveState('설정을 저장했습니다.');render();return}
     if(t.matches('[data-staff-field]')){const row=t.closest('[data-staff-row]'),i=Number(row.dataset.staffRow),f=t.dataset.staffField;if(f==='name')renameStaff(i,t.value,t);else if(f==='part'){state.staff[i].part=t.value.trim();saveState();return}else{state.staff[i][f]=f==='active'?t.value==='true':t.value;clearGenerated('직원 정보 변경')}saveState();render();return}
+    if(t.matches('[data-trainee-field]')){const i=Number(t.closest('[data-trainee-row]').dataset.traineeRow),tr=(state.wardTrainees||[])[i],f=t.dataset.traineeField;if(!tr)return;const v=t.value;
+      if(f==='start'&&!v){toast('교육 시작일은 비울 수 없습니다.');render();return}
+      const nx={...tr,[f]:v};if(nx.official&&nx.official<=nx.start){toast('정식 시작일은 교육 시작일보다 뒤여야 합니다.');render();return}
+      tr[f]=v;audit('병동채혈 교육생',`${tr.name} ${f==='start'?'교육 시작일':'정식 시작일'} ${v||'미정'}`);traineeChanged();return}
     if(t.matches('[data-holiday-index]')){const i=Number(t.dataset.holidayIndex);state.holidays[i]=t.value;state.holidays=[...new Set(state.holidays.filter(Boolean))].sort();clearGenerated('휴일 변경');saveState();render();return}
     if(t.matches('[data-change-field]')){const row=t.closest('[data-change-row]'),f=t.dataset.changeField;updateChange(Number(row.dataset.changeRow),f,t.type==='checkbox'?t.checked:t.value);return}
     if(t.matches('[data-import]')){const file=t.files?.[0];if(file)importWorkbook(file,t.dataset.import);t.value='';return}
@@ -2215,9 +2247,35 @@ function leaveShort(t){return ({'연차':'연','오전반차':'오전','오후�
 function activeLeaves(){return (state.leaves||[]).filter(l=>l&&l.status!=='취소'&&l.name&&parseDate(l.start))}
 function leaveEnd(l){return l.end&&l.end>=l.start?l.end:l.start}
 let WARD_LEGACY=false;
+// 신규 병동채혈 교육생: 교육 시작일 ~ 정식 시작일 전날은 정원 밖 추가 인원(+1), 정식 시작일부터 병동채혈 순서 1번
+// (정식 시작일이 같은 날 여러 명이면 나중에 등록한 사람이 1번, 정식 시작일이 늦은 사람이 앞 번호)
+function wardTrainees(){return (state.wardTrainees||[]).filter(t=>t&&t.name&&t.start)}
+function wardTraineeOf(n){return wardTrainees().find(t=>t.name===n)}
+function wardOrderFor(key){
+  const base=effectiveGroup('병동채혈조'),tr=wardTrainees();if(!tr.length)return base;
+  const names=new Set(tr.map(t=>t.name));
+  const lead=tr.map((t,i)=>({t,i})).filter(z=>z.t.official&&key>=z.t.official).sort((a,b)=>b.t.official.localeCompare(a.t.official)||b.i-a.i).map(z=>z.t.name);
+  return [...lead,...base.filter(n=>!names.has(n))];
+}
+// 병동채혈 자격: 교육생은 정식 시작일부터 (당직시작일과 상관없이) 재직·계약기간만 확인
+function wardEligible(n,key){
+  const t=wardTraineeOf(n);
+  if(t&&t.official&&key>=t.official){const s=staffByName(n)||scheduleStaffByName(n);return !!s&&s.active&&(!s.contractEnd||key<=s.contractEnd)}
+  return eligible(n,key);
+}
+// 그날 교육 중인 사람 (평일, 휴가·야간·오프 아닌 날)
+function wardTraineesOn(x,sc=state.schedule){
+  if(!x||x.isHoliday||!['월','화','수','목','금'].includes(x.dayName))return [];
+  const du=sc?.duties||{};
+  return wardTrainees().filter(t=>{
+    if(x.key<t.start||(t.official&&x.key>=t.official))return false;
+    const s=staffByName(t.name)||scheduleStaffByName(t.name);if(!s||!s.active||(s.contractEnd&&x.key>s.contractEnd))return false;
+    return du[t.name]?du[t.name][x.key]==='D':!wardLeaveOff(t.name,x.key);
+  }).map(t=>t.name);
+}
 // 병동채혈조 중 그날 휴가자 수 (오후반차처럼 오전 채혈 가능한 휴가는 제외)
 function wardLeaveCount(key){
-  const grp=new Set(effectiveGroup('병동채혈조'));
+  const grp=new Set(wardOrderFor(key));
   return new Set(activeLeaves().filter(l=>grp.has(l.name)&&!LEAVE_KEEP_DUTY.has(l.type||'연차')&&key>=l.start&&key<=leaveEnd(l)).map(l=>l.name)).size;
 }
 // 변동 기준 근무: 생성 근무 + 사전변경(발표 전 변경)만 반영, 휴가 미반영
@@ -2234,7 +2292,7 @@ function preChangeDuties(sc=state.schedule){
 function wardBaseList(x,sc=state.schedule,rules){
   const r={...DEFAULT_RULES,...(rules||sc?.rules||state.rules||{})},need=wardNeed(x,r,'noleave');if(!need)return [];
   const pre=preChangeDuties(sc);
-  return effectiveGroup('병동채혈조').filter(n=>eligible(n,x.key)&&(pre[n]?pre[n][x.key]==='D':!x.isHoliday)).slice(0,need);
+  return wardOrderFor(x.key).filter(n=>wardEligible(n,x.key)&&(pre[n]?pre[n][x.key]==='D':!x.isHoliday)).slice(0,need);
 }
 // 원래 채혈자 중 휴가·근무변경(야간·오프)으로 빠진 사람 수
 function wardAbsentCount(x,sc=state.schedule){
@@ -2280,11 +2338,11 @@ function wardLeaveOff(n,key){return activeLeaves().some(l=>l.name===n&&!LEAVE_KE
 // 화·수·금 1명만 빠지면 7명(대체 없음), 2명부터 다음 순번이 채움 / 월·목은 빠진 만큼 채움
 function wardDiff(sc=state.schedule){
   const out={};if(!sc||!sc.duties||!sc.dates)return out;
-  const order=effectiveGroup('병동채혈조'),rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},du=sc.duties;
+  const rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},du=sc.duties;
   sc.dates.forEach(x=>{
     const need=wardNeed(x,rules);if(!need)return;
     const before=wardBaseList(x,sc,rules);if(!before.length)return;
-    const now=order.filter(n=>eligible(n,x.key)&&(du[n]?du[n][x.key]==='D':(!x.isHoliday&&!wardLeaveOff(n,x.key)))).slice(0,need);
+    const now=wardOrderFor(x.key).filter(n=>wardEligible(n,x.key)&&(du[n]?du[n][x.key]==='D':(!x.isHoliday&&!wardLeaveOff(n,x.key)))).slice(0,need);
     const outs=before.filter(n=>!now.includes(n)),ins=now.filter(n=>!before.includes(n));
     if(outs.length)out[x.key]=outs.map((o,i)=>({orig:o,sub:ins[i]||'',cause:wardLeaveOff(o,x.key)?'leave':'change'}));
   });
@@ -2419,7 +2477,7 @@ function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('kumc-d
 async function idbGet(k){try{const db=await idbOpen();return await new Promise(res=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch(e){return null}}
 async function idbSet(k,v){try{const db=await idbOpen();return await new Promise(res=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res(true);t.onerror=()=>res(false)})}catch(e){return false}}
 function autoSupported(){return typeof window.showDirectoryPicker==='function'}
-function pubSig(p){return strHash(JSON.stringify({d:p.duties,c:p.changes,l:p.leaves,i:p.included,s:p.staff,w:p.ward,r:p.roster,g:p.wardGroup,wl:p.wardList,h:p.holidays}))}
+function pubSig(p){return strHash(JSON.stringify({d:p.duties,c:p.changes,l:p.leaves,i:p.included,s:p.staff,w:p.ward,r:p.roster,g:p.wardGroup,wl:p.wardList,wt:p.wardTrainees,h:p.holidays}))}
 function strHash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return String(h>>>0)}
 async function autoConnect(){
   if(!autoSupported())throw new Error('이 브라우저는 폴더 자동 연결을 지원하지 않습니다. 크롬(또는 엣지) 최신 버전에서 열어 주세요.');
@@ -2445,11 +2503,11 @@ async function writeToFolder(name,text){let fh;try{await AUTO.handle.getFileHand
 function appWardList(sc=state.schedule){
   const out={};if(!sc||!sc.dates)return out;
   const rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},max=Math.max(1,Number(rules.wardPhlebotomyMax)||15);
-  const order=effectiveGroup('병동채혈조'),duties=sc.duties||{},lv=activeLeaves();
+  const duties=sc.duties||{},lv=activeLeaves();
   const onLeave=(n,k)=>lv.some(l=>l.name===n&&!LEAVE_KEEP_DUTY.has(l.type||'연차')&&k>=l.start&&k<=leaveEnd(l));
   sc.dates.forEach(x=>{
-    out[x.key]=order.filter(n=>{
-      if(!eligible(n,x.key))return false;
+    out[x.key]=wardOrderFor(x.key).filter(n=>{
+      if(!wardEligible(n,x.key))return false;
       if(duties[n])return duties[n][x.key]==='D';
       return !x.isHoliday&&!onLeave(n,x.key);
     }).slice(0,max);
@@ -2492,8 +2550,8 @@ async function autoTick(){
 function buildPublishPayload(){
   const sc=state.schedule;if(!sc)throw new Error('게시할 근무표가 없습니다. [07 근무표]에서 근무버전을 선택하세요.');
   reapplyChangesToSchedule();
-  const rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},order=effectiveGroup('병동채혈조'),need={},inelig={};
-  const needLeave={},needNoLeave={};sc.dates.forEach(x=>{need[x.key]=wardNeed(x,rules);needLeave[x.key]=wardNeed(x,rules,'leave');needNoLeave[x.key]=wardNeed(x,rules,'noleave');const bad=order.filter(n=>!eligible(n,x.key));if(bad.length)inelig[x.key]=bad});
+  const rules={...DEFAULT_RULES,...(sc.rules||state.rules||{})},order=wardOrderFor(todayKey()),need={},inelig={};
+  const needLeave={},needNoLeave={};sc.dates.forEach(x=>{need[x.key]=wardNeed(x,rules);needLeave[x.key]=wardNeed(x,rules,'leave');needNoLeave[x.key]=wardNeed(x,rules,'noleave');const bad=wardOrderFor(x.key).filter(n=>!wardEligible(n,x.key));if(bad.length)inelig[x.key]=bad});
   const removed={};Object.entries(sc.leaveCells||{}).forEach(([k,v])=>{if(v.removed)removed[k]=1});
   const dTargets=[...new Set(['열외조','나이트조','미생물조','응급파트조','채혈실조','검체이송조','근무배제조','병동채혈조'].flatMap(k=>state.groups[k]||[]))];
   return {
@@ -2507,7 +2565,8 @@ function buildPublishPayload(){
     ward:{order,need,needLeave,needNoLeave,ineligible:inelig},weekdayDTargets:dTargets,
     rules:{nightNextDayOff:rules.nightNextDayOff!==false},
     guide:rules.holidayGuideText||'',
-    wardList:appWardList(sc),wardGroup:effectiveGroup('병동채혈조'),
+    wardList:appWardList(sc),wardGroup:order,
+    wardTrainees:Object.fromEntries(sc.dates.map(x=>[x.key,wardTraineesOn(x,sc)]).filter(([,v])=>v.length)),
     wardBase:Object.fromEntries(sc.dates.map(x=>[x.key,wardBaseList(x,sc,rules)]).filter(([,v])=>v.length)),
     changes:(state.changes||[]).filter(c=>c.applied&&c.date).map(c=>({id:c.id,date:c.date,duty:c.duty||'',exclude:c.exclude||'',include:c.include||'',reason:c.reason||'',srvId:c.srvId||'',preChange:!!c.preChange,createdAt:c.createdAt||''})),
     leaves:activeLeaves().map(l=>({id:l.id,name:l.name,start:l.start,end:leaveEnd(l),type:l.type||'연차',reason:l.reason||'',srvId:l.srvId||''})),
