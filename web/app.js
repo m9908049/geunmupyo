@@ -1185,6 +1185,14 @@ function approveSheet(r) {
 async function aSettings() {
   const ast = await rpc('admin_alert_status').catch(() => null);
   const feed = await rpc('blood_feed_admin', { p_action: 'get' }).catch(() => null);
+  const usage = await rpc('admin_db_usage').catch(() => null);
+  const mb = (b) => (Number(b) / 1048576).toFixed(1) + 'MB';
+  const TN = { swap_requests: '근무변경 신청(서명 포함)', outbox: '알림 기록', shifts: '근무', leaves: '휴가', staff: '직원', approval_signs: '내 서명', change_log: '변경 기록', events: '일정', push_subs: '알림 폰', blood_queue: '채혈 대기 순번', blood_base: '채혈 원래 명단', blood_noted: '채혈 알림 기록', app_settings: '설정', program_state: '근무표 프로그램 저장', holidays: '공휴일', shift_types: '근무유형' };
+  const usageCard = usage ? `<div class="card"><h3>서버 사용량</h3>
+      <p>데이터베이스 <b>${mb(usage.db_bytes)}</b> / 무료 한도 500MB (<b>${(usage.db_bytes / (500 * 1048576) * 100).toFixed(1)}%</b>)</p>
+      <div style="height:10px;background:#eee;border-radius:99px;overflow:hidden"><div style="height:100%;width:${Math.min(100, usage.db_bytes / (500 * 1048576) * 100).toFixed(1)}%;background:${usage.db_bytes > 400 * 1048576 ? '#A32D2D' : '#534AB7'}"></div></div>
+      <p class="muted" style="margin-top:8px">큰 순서: ${(usage.tables || []).map((t) => `${esc(TN[t.name] || t.name)} ${mb(t.bytes)}`).join(' · ')}</p>
+      <p class="muted">데이터베이스 기본 구조(로그인·시스템 표)가 약 10~20MB를 차지합니다. 전송량 등 다른 사용량은 Supabase 대시보드 → Usage에서 봅니다.</p></div>` : '';
   const active = S.staff.filter((x) => x.active);
   return {
     html: `<div class="card"><h3>병동채혈 (전체 직원)</h3>
@@ -1202,6 +1210,7 @@ async function aSettings() {
       <div class="row"><button class="b" id="tpAll">전체에게 테스트 알림 보내기</button></div>
       <div class="row" style="margin-top:8px"><select id="tpOne" class="grow">${active.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="b sec" id="tpGo">이 사람에게 보내기</button></div>
       ${alertStatusCard(ast)}</div>
+    ${usageCard}
     ${feed ? `<div class="card"><h3>외부 연동 — 병동채혈 명단 (읽기 전용)</h3>
       <p class="muted">다른 과·다른 앱이 날짜별 병동채혈자 명단(순서·이름·대체 여부)만 가져갈 수 있게 합니다. 다른 정보와 표는 열리지 않습니다. 조회는 어제~7일 뒤까지만 됩니다.</p>
       <label style="display:flex;gap:10px;align-items:center;margin:6px 0"><input type="checkbox" id="feedOn" style="width:auto" ${feed.enabled ? 'checked' : ''}> <b>연동 사용</b></label>
