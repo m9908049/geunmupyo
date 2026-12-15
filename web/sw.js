@@ -5,6 +5,12 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (event) => {
   let d = {};
   try { d = event.data ? event.data.json() : {}; } catch { d = { title: 'KU LabDuty', body: event.data && event.data.text() }; }
+  // 다른 기기에서 이미 확인함: 이 기기의 아이콘 숫자와 남은 알림 지우기 (새 알림은 띄우지 않음)
+  if (d.clear) {
+    try { if (self.navigator.clearAppBadge) self.navigator.clearAppBadge(); } catch (e) { /* 지원 안 함 */ }
+    event.waitUntil(self.registration.getNotifications().then((ns) => ns.forEach((n) => n.close())).catch(() => {}));
+    return;
+  }
   // 앱 아이콘에 안 읽은 알림 수 (지원하는 폰만: 아이폰 홈 화면 앱, 일부 안드로이드)
   try { if (self.navigator.setAppBadge && d.badge) self.navigator.setAppBadge(d.badge); } catch (e) { /* 지원 안 함 */ }
   event.waitUntil(self.registration.showNotification(d.title || 'KU LabDuty', {

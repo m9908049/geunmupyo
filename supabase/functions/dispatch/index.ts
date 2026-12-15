@@ -24,8 +24,10 @@ Deno.serve(async (req) => {
   webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT") ?? "mailto:geunmupyo@example.com", pub, priv);
   const sb = serviceClient();
 
+  // 다른 기기에서 이미 확인한 알림: 이 사람의 다른 기기 아이콘 숫자·남은 알림 지우기 (아이폰은 소리 없는 푸시를 허용하지 않아 제외)
+  const cleared = await sendClears(sb);
   const { data: pending } = await sb.from("outbox").select("id").is("sent_at", null).order("id").limit(200);
-  if (!pending?.length) return json({ sent: 0 });
+  if (!pending?.length) return json({ sent: 0, cleared });
   // 동시에 두 번 보내지 않도록 먼저 '보냄' 표시를 차지합니다.
   const { data: rows, error } = await sb.from("outbox")
     .update({ sent_at: new Date().toISOString() })
@@ -62,5 +64,35 @@ Deno.serve(async (req) => {
     }
     await sb.from("outbox").update({ result: results.length ? results.join("; ") : "no-subscription" }).eq("id", row.id);
   }
-  return json({ processed: rows?.length ?? 0, sent });
+  return json({ processed: rows?.length ?? 0, sent, cleared });
 });
+
+// deno-lint-ignore no-explicit-any
+async function sendClears(sb: any): Promise<number> {
+  const { data: pend } = await sb.from("push_clear").select("id").is("sent_at", null).order("id").limit(200);
+  if (!pend?.length) return 0;
+  const { data: rows } = await sb.from("push_clear").update({ sent_at: new Date().toISOString() })
+    .in("id", pend.map((r: { id: number }) => r.id)).is("sent_at", null).select("*");
+  let n = 0;
+  const done = new Set<string>();
+  for (const row of rows ?? []) {
+    if (done.has(row.staff_id)) { await sb.from("push_clear").update({ result: "dup" }).eq("id", row.id); continue; }
+    done.add(row.staff_id);
+    const { data: subs } = await sb.from("push_subs").select("*").eq("staff_id", row.staff_id);
+    const res: string[] = [];
+    for (const s of subs ?? []) {
+      if (String(s.endpoint).includes("push.apple.com")) continue;
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+          JSON.stringify({ clear: true }), { TTL: 60 * 60 * 12, urgency: "normal" });
+        res.push("ok"); n++;
+      } catch (e) {
+        const code = (e as { statusCode?: number }).statusCode;
+        if (code === 404 || code === 410) { await sb.from("push_subs").delete().eq("id", s.id); res.push("expired"); }
+        else res.push(`err ${code ?? ""}`);
+      }
+    }
+    await sb.from("push_clear").update({ result: res.join("; ") || "none" }).eq("id", row.id);
+  }
+  return n;
+}
