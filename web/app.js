@@ -299,6 +299,33 @@ function route() {
   renderTabs(); render();
 }
 
+// 손가락으로 좌우로 밀면 옆 탭으로 이동 (표·서명칸·입력칸·팝업에서는 동작 안 함)
+const TAB_ORDER = ['home', 'all', 'leave', 'swap', 'admin'];
+(function swipeTabs() {
+  let x0 = 0, y0 = 0, t0 = 0, ok = false;
+  const skip = (el) => {
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      if (/^(INPUT|TEXTAREA|SELECT|CANVAS)$/.test(e.tagName)) return true;
+      if (e.id === 'modal' || e.id === 'tabs') return true;
+      if (e.scrollWidth > e.clientWidth + 4 && /(auto|scroll)/.test(getComputedStyle(e).overflowX)) return true;
+    }
+    return false;
+  };
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || !S.me || !$('#modal').classList.contains('hidden')) { ok = false; return; }
+    ok = !skip(e.target); x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!ok) return; ok = false;
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8 || Date.now() - t0 > 700) return;
+    const i = TAB_ORDER.indexOf(S.tab), j = i + (dx < 0 ? 1 : -1);
+    if (j < 0 || j >= TAB_ORDER.length) return;
+    S.swipeDir = dx < 0 ? 'l' : 'r';
+    location.hash = '#' + TAB_ORDER[j];
+  }, { passive: true });
+})();
+
 function renderTabs() {
   if (!S.me) { $('#tabs').innerHTML = ''; return; }
   const tabs = [['home', '내 근무'], ['all', '전체 근무'], ['leave', '휴가·일정'], ['swap', '근무변경']];
@@ -308,6 +335,8 @@ function renderTabs() {
     return `<button class="${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${n ? `<span class="dot">${n}</span>` : ''}</button>`;
   }).join('');
   $$('#tabs button').forEach((b) => b.onclick = () => { location.hash = '#' + b.dataset.tab; });
+  const on = $('#tabs button.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  if (S.swipeDir) { const v = $('#view'); v.classList.remove('slide-l', 'slide-r'); void v.offsetWidth; v.classList.add('slide-' + S.swipeDir); S.swipeDir = null; }
 }
 
 let renderSeq = 0;

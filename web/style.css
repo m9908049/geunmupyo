@@ -108,3 +108,9 @@ p .pn{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px}p .po{col
 
 /* 달력 세로줄 (요일 사이) */
 .cal-week>.cal-cell+.cal-cell{border-left:1px solid var(--line)}
+
+/* 밀어서 탭 이동 */
+@keyframes slideL{from{transform:translateX(24px);opacity:.4}to{transform:none;opacity:1}}
+@keyframes slideR{from{transform:translateX(-24px);opacity:.4}to{transform:none;opacity:1}}
+#view.slide-l{animation:slideL .18s ease-out}
+#view.slide-r{animation:slideR .18s ease-out}
