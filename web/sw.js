@@ -26,6 +26,13 @@ self.addEventListener('push', (event) => {
   }));
 });
 
+// 앱을 열면 화면에서 보내는 '지우기': 아이콘 숫자와 알림창의 알림 모두
+self.addEventListener('message', (event) => {
+  if (!event.data || event.data.type !== 'clear') return;
+  try { if (self.navigator.clearAppBadge) self.navigator.clearAppBadge(); } catch (e) { /* 지원 안 함 */ }
+  event.waitUntil(self.registration.getNotifications().then((ns) => ns.forEach((n) => n.close())).catch(() => {}));
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   // 알림을 눌러 앱으로 들어가면 아이콘 숫자와 남은 알림 지우기

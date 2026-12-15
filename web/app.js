@@ -253,6 +253,8 @@ function seenNotifications() {
   try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* 지원 안 함 */ }
   // 알림창에 남은 알림도 지움 (갤럭시 등은 남은 알림 수가 아이콘 숫자)
   try { if (navigator.serviceWorker) navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((ns) => ns.forEach((n) => n.close())).catch(() => {}); } catch { /* 지원 안 함 */ }
+  // 서비스워커에게도 지우라고 전달 (일부 안드로이드는 화면 쪽에서 닫으면 안 지워짐)
+  try { if (navigator.serviceWorker) navigator.serviceWorker.ready.then((r) => { (r.active || navigator.serviceWorker.controller)?.postMessage({ type: 'clear' }); }).catch(() => {}); } catch { /* 지원 안 함 */ }
   if (sb && S.me && !EMERGENCY) sb.rpc('mark_noti_seen').then(() => {}, () => {});
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') seenNotifications(); });
