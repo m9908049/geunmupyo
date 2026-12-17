@@ -900,7 +900,8 @@ async function vSwap() {
       ${rows.length ? rows.map((x) => swapRowHtml(x, printBtn(x) + ' ' + cancelBtn(x) + (canApprove(x.r) && x.date === x.r.give_date ? ' <a class="b sm" style="text-decoration:none" href="#admin">승인하러 가기</a>' : ''))).join('') : '<p class="muted">이 달에 신청한 근무변경이 없습니다.</p>'}</div>` : ''}${workList}</div>`;
   }
   return {
-    html: `<button class="b full" id="newSwap" style="margin:0 0 12px">+ 근무변경 신청</button>
+    html: `<button class="b full" id="newSwap" style="margin:0 0 ${isManager() ? 8 : 12}px">+ 근무변경 신청</button>
+    ${isManager() ? '<button class="b sec full" id="proxySwap" style="margin:0 0 12px">+ 관리자 정정 신청 (잘못 지정된 근무 바로잡기)</button>' : ''}
     ${toSign.length ? `<div class="card" style="border-color:#EF9F27"><h3>내가 사인할 요청</h3>${swapRows(toSign).map((x) => swapRowHtml(x, signBtn(x))).join('')}</div>` : ''}
     ${adminCard}
     <div class="card" data-scope="mine"><h3>내 근무변경 (날짜순)</h3>${pickBar('mine', myRows.some((x) => printable(x.r)))}${myRows.length ? myRows.map((x) => swapRowHtml(x, cancelBtn(x) + ' ' + printBtn(x))).join('') : '<p class="muted">근무변경 내역이 없습니다.</p>'}</div>`,
@@ -930,6 +931,7 @@ async function vSwap() {
         printSwaps(list.filter((r) => picked.has(r.id)), list);
       });
       $('#newSwap', v).onclick = newSwapSheet;
+      const px = $('#proxySwap', v); if (px) px.onclick = proxySwapSheet;
       const mt = $('#monthToggle', v); if (mt) mt.onclick = () => { S.swapMonthOpen = !S.swapMonthOpen; render(); };
       const wt = $('#workToggle', v); if (wt) wt.onclick = () => { S.swapWorkOpen = !S.swapWorkOpen; render(); };
       $$('[data-sign]', v).forEach((b) => b.onclick = () => signSheet(list.find((r) => r.id === Number(b.dataset.sign))));
@@ -955,6 +957,58 @@ async function vSwap() {
       $$('[data-cancelprog]', v).forEach((b) => b.onclick = () => alert('근무표 작성 프로그램에서 넣은 근무변경입니다.\n\n프로그램 [06 근무 변경]에서 이 줄을 삭제하고 저장하면, 몇 초 뒤 앱 근무표도 원래대로 돌아갑니다.'));
     },
   };
+}
+
+// 관리자 정정: 관리자(부팀장)·근무표작성자가 직원 대신 신청 → 직원 사인 없이(서명란엔 내 등록 서명) 기사장 2차 승인 후 반영
+async function proxySwapSheet() {
+  if (!isManager()) return;
+  const notBlood = (x) => !typeOf(x.shift_type).is_blood;
+  await ensureMySign();
+  if (!S.mySign) return toast('관리 탭에서 내 서명을 먼저 등록하세요');
+  const act = S.staff.filter((s) => s.active).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const opts = act.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  openSheet(`<h3>관리자 정정 신청</h3>
+    <p class="muted" style="margin-top:-4px">근무를 잘못 지정한 경우 직원 대신 신청합니다. 직원 사인 없이 <b>관리자(기사장) 승인 후</b> 근무표에 반영되고, 신청서 서명란에는 내 등록 서명이 들어갑니다.</p>
+    <form id="pf">
+    <label>직원 A (지금 근무가 잡혀 있는 사람)</label>
+    <select id="pa" required><option value="">선택하세요</option>${opts}</select>
+    <label>A의 근무 (바꿀 근무)</label>
+    <select id="pg" required><option value="">직원 A를 먼저 선택하세요</option></select>
+    <label>직원 B (그 근무를 할 사람)</label>
+    <select id="pb" required><option value="">선택하세요</option>${opts}</select>
+    <label>맞교환 (B의 근무를 A가 대신 할 때)</label>
+    <select id="pt" required><option value="">직원 B를 먼저 선택하세요</option></select>
+    <label>정정 사유 (필수)</label>
+    <textarea id="pr" maxlength="300" rows="2" placeholder="예: 근무표 작성 시 오입력"></textarea>
+    <div class="row" style="align-items:center;gap:8px;margin:8px 0"><span class="muted">서명</span><img src="${S.mySign}" alt="내 서명" style="height:40px;border:1px solid var(--line);border-radius:6px;background:#fff"></div>
+    <button class="b full">정정 신청하기</button><button class="b sec full" type="button" data-close>닫기</button></form>`,
+  (el) => {
+    const load = async (who, sel, first) => {
+      sel.innerHTML = '<option value="">불러오는 중…</option>';
+      const ts = (await getShifts(today(), addDays(today(), 120), who).catch(() => [])).filter(notBlood);
+      sel.innerHTML = '<option value="">선택하세요</option>' + (first || '') + ts.map((s) => `<option value="${s.id}">${kd(s.work_date)} ${esc(s.shift_type)}</option>`).join('');
+    };
+    $('#pa', el).onchange = (e) => { const g = $('#pg', el); if (!e.target.value) { g.innerHTML = '<option value="">직원 A를 먼저 선택하세요</option>'; return; } load(e.target.value, g); };
+    $('#pb', el).onchange = (e) => { const t = $('#pt', el); if (!e.target.value) { t.innerHTML = '<option value="">직원 B를 먼저 선택하세요</option>'; return; } load(e.target.value, t, '<option value="none">맞교환 없음 (B가 A 근무만 대신)</option>'); };
+    $('#pf', el).onsubmit = async (e) => {
+      e.preventDefault();
+      const a = $('#pa', el).value, g = $('#pg', el).value, b = $('#pb', el).value, t = $('#pt', el).value, r = $('#pr', el).value.trim();
+      if (!a || !g) return toast('직원 A와 바꿀 근무를 선택하세요');
+      if (!b) return toast('직원 B를 선택하세요');
+      if (a === b) return toast('A와 B는 다른 직원이어야 합니다');
+      if (!t) return toast('맞교환 여부를 선택하세요');
+      if (!r) { $('#pr', el).focus(); return toast('정정 사유를 입력하세요'); }
+      const gt = $('#pg', el).selectedOptions[0].textContent;
+      let msg = `${gt}: ${nameOf(a)} → ${nameOf(b)}`;
+      if (t !== 'none') msg += `\n${$('#pt', el).selectedOptions[0].textContent}: ${nameOf(b)} → ${nameOf(a)}`;
+      if (!confirm(msg + '\n\n관리자 정정으로 신청할까요? (관리자(기사장) 승인 후 반영)')) return;
+      const btn = $('#pf button.b:not(.sec)', el); busy(btn, true);
+      try {
+        await rpc('admin_request_swap', { p_give_shift: Number(g), p_target: b, p_take_shift: t === 'none' ? null : Number(t), p_reason: r });
+        ping(); closeSheet(); toast('정정 신청했습니다. 관리자(기사장) 승인 후 반영됩니다'); refreshCounts(); render();
+      } catch (err) { toast(errText(err)); busy(btn, false); }
+    };
+  });
 }
 
 async function newSwapSheet() {
