@@ -573,6 +573,21 @@ async function vAll() {
     S.bloodOn ? q(sb.from('blood_trainee').select('*').gte('work_date', from).lte('work_date', to)).catch(() => []) : []]);
   // 신규 병동채혈 교육생 (정원 밖 추가 인원)
   const isTr = (id, d) => (trn || []).some((t) => t.staff_id === id && t.work_date === d);
+  // 근무변경 경로: 같은 근무가 A → B → C 로 여러 번 바뀐 것을 모두 보여 주기
+  const chainRows = await rpc('change_chain', { p_from: from, p_to: to }).catch(() => []);
+  const changeChain = (sh) => {
+    const rows = (chainRows || []).filter((r) => r.d === sh.work_date && r.t === sh.shift_type)
+      .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const used = new Set(), path = [sh.staff_id];
+    let cur = sh.staff_id;
+    for (let g = 0; g < 10; g++) {
+      const k = rows.findIndex((r, i) => !used.has(i) && r.to_id === cur);
+      if (k < 0) break;
+      used.add(k); cur = rows[k].from_id; path.unshift(cur);
+    }
+    if (path.length < 2 && sh.original_staff_id && sh.original_staff_id !== sh.staff_id) path.unshift(sh.original_staff_id);
+    return path;
+  };
   const evOn = (d) => evs.filter((e) => e.start_date <= d && e.end_date >= d).sort((a, b) => (a.scope === 'dept' ? 0 : 1) - (b.scope === 'dept' ? 0 : 1));
   // 병동채혈 변동: 기준(처음 게시) 대비 빠진 사람·들어온 사람
   const bloodDiff = (day) => {
@@ -657,10 +672,12 @@ async function vAll() {
     pairs.push(`${o ? `${esc(nameOf(o))}(${esc(why(o))})` : '—'} → ${n ? `<b>${esc(nameOf(n))}</b>` : reduced ? `<span class="muted">대체 없음 (${blood.length}명으로 진행)</span>` : '<span style="color:var(--bad)">대체자 없음</span>'}`);
   }
   const bloodWho = (x) => `${x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${innSet.has(x.staff_id) ? '<span class="chg">(대체)</span>' : ''}`;
-  // 근무변경된 근무: 기존 근무자 → 바뀐 근무자(진하게)
-  const who = (x) => x.original_staff_id
-    ? `<span class="chg">변경</span> ${esc(nameOf(x.original_staff_id))} → <b>${esc(nameOf(x.staff_id))}</b>`
-    : (x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id)));
+  // 근무변경된 근무: 기존 근무자 → (중간에 바뀐 사람) → 지금 근무자(진하게)
+  const who = (x) => {
+    const path = changeChain(x);
+    if (path.length > 1) return `<span class="chg">변경</span> ${path.slice(0, -1).map((id) => esc(nameOf(id))).join(' → ')} → <b>${esc(nameOf(x.staff_id))}</b>`;
+    return x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id));
+  };
   const dayEv = evOn(d);
   const detail = `<div class="row" style="align-items:center;margin-bottom:6px"><h3 class="grow" style="margin:0">${kd(d)}</h3><button class="b sec sm" data-close type="button">닫기 ✕</button></div>
     ${dayEv.map((e) => `<div class="item row"><div class="grow">${evChip(e)} <b>${esc(e.memo)}</b>${e.start_date !== e.end_date ? `<div class="muted">${evRange(e)}</div>` : ''}</div>${e.created_by === S.me.id || isManager() || (e.scope === 'dept' && canDeptEvent()) ? `<button class="b sec sm" data-evdel="${e.id}" type="button">삭제</button>` : ''}</div>`).join('')}
