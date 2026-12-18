@@ -657,7 +657,7 @@ async function vAll() {
     pairs.push(`${o ? `${esc(nameOf(o))}(${esc(why(o))})` : '—'} → ${n ? `<b>${esc(nameOf(n))}</b>` : reduced ? `<span class="muted">대체 없음 (${blood.length}명으로 진행)</span>` : '<span style="color:var(--bad)">대체자 없음</span>'}`);
   }
   const bloodWho = (x) => `${x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${innSet.has(x.staff_id) ? '<span class="chg">(대체)</span>' : ''}`;
-  const who = (x) => `${x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${x.original_staff_id ? ` <span class="chg">변경 ← ${esc(nameOf(x.original_staff_id))}</span>` : ''}`;
+  const who = (x) => `${x.staff_id === S.me.id || x.original_staff_id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${x.original_staff_id ? ` <span class="chg">변경 ← ${esc(nameOf(x.original_staff_id))}</span>` : ''}`;
   const dayEv = evOn(d);
   const detail = `<div class="row" style="align-items:center;margin-bottom:6px"><h3 class="grow" style="margin:0">${kd(d)}</h3><button class="b sec sm" data-close type="button">닫기 ✕</button></div>
     ${dayEv.map((e) => `<div class="item row"><div class="grow">${evChip(e)} <b>${esc(e.memo)}</b>${e.start_date !== e.end_date ? `<div class="muted">${evRange(e)}</div>` : ''}</div>${e.created_by === S.me.id || isManager() || (e.scope === 'dept' && canDeptEvent()) ? `<button class="b sec sm" data-evdel="${e.id}" type="button">삭제</button>` : ''}</div>`).join('')}
@@ -831,8 +831,8 @@ function eventSheet(kind) {
 
 /* ───── 화면: 근무변경 ───── */
 function swapLine(r) {
-  return `<b>${kd(r.give_date)} ${esc(r.give_type)}</b>: ${esc(nameOf(r.requester_id))} → ${esc(nameOf(r.target_id))}
-    ${r.take_date ? `<br><b>${kd(r.take_date)} ${esc(r.take_type)}</b>: ${esc(nameOf(r.target_id))} → ${esc(nameOf(r.requester_id))}` : ''}`;
+  return `<b>${kd(r.give_date)} ${esc(r.give_type)}</b>: ${esc(nameOf(r.requester_id))} → <b>${esc(nameOf(r.target_id))}</b>
+    ${r.take_date ? `<br><b>${kd(r.take_date)} ${esc(r.take_type)}</b>: ${esc(nameOf(r.target_id))} → <b>${esc(nameOf(r.requester_id))}</b>` : ''}`;
 }
 // 근무변경을 날짜 한 줄씩으로 펼침 (맞교환은 두 날짜가 각각 한 줄)
 function swapRows(list, keep) {
@@ -845,9 +845,8 @@ function swapRows(list, keep) {
 }
 function swapRowHtml(x, btns) {
   const r = x.r;
-  const nm = (id) => id === S.me.id ? `<b>${esc(nameOf(id))}</b>` : esc(nameOf(id));
   return `<div class="day"><div class="d ${dayClass(x.date)}">${kd(x.date)}</div><div class="grow">
-    <span class="chip" style="background:${typeOf(x.type).color}">${esc(x.type)}</span> ${nm(x.from)} → ${nm(x.to)}
+    <span class="chip" style="background:${typeOf(x.type).color}">${esc(x.type)}</span> ${esc(nameOf(x.from))} → <b>${esc(nameOf(x.to))}</b>
     <div class="row" style="margin-top:4px"><span class="badge s-${r.status}">${STATUS[r.status]}</span>${isManager() && r.printed_at && x.date === r.give_date ? `<span class="badge" data-unprint="${r.id}" title="누르면 출력 표시 해제" style="background:#E1F5EE;color:#0F6E56;cursor:pointer">출력됨 ${new Date(r.printed_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>` : ''}
       <span class="muted">${r.source ? esc(r.source) : new Date(r.created_at).toLocaleDateString('ko-KR') + ' 신청'}${r.reason && !/^맞교환|^근무변경/.test(r.reason) ? ' · ' + esc(r.reason) : ''}</span>
       <span class="grow"></span>${btns || ''}</div></div></div>`;
