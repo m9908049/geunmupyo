@@ -657,7 +657,10 @@ async function vAll() {
     pairs.push(`${o ? `${esc(nameOf(o))}(${esc(why(o))})` : '—'} → ${n ? `<b>${esc(nameOf(n))}</b>` : reduced ? `<span class="muted">대체 없음 (${blood.length}명으로 진행)</span>` : '<span style="color:var(--bad)">대체자 없음</span>'}`);
   }
   const bloodWho = (x) => `${x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${innSet.has(x.staff_id) ? '<span class="chg">(대체)</span>' : ''}`;
-  const who = (x) => `${x.staff_id === S.me.id || x.original_staff_id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id))}${x.original_staff_id ? ` <span class="chg">변경 ← ${esc(nameOf(x.original_staff_id))}</span>` : ''}`;
+  // 근무변경된 근무: 기존 근무자 → 바뀐 근무자(진하게)
+  const who = (x) => x.original_staff_id
+    ? `<span class="chg">변경</span> ${esc(nameOf(x.original_staff_id))} → <b>${esc(nameOf(x.staff_id))}</b>`
+    : (x.staff_id === S.me.id ? `<b>${esc(nameOf(x.staff_id))}</b>` : esc(nameOf(x.staff_id)));
   const dayEv = evOn(d);
   const detail = `<div class="row" style="align-items:center;margin-bottom:6px"><h3 class="grow" style="margin:0">${kd(d)}</h3><button class="b sec sm" data-close type="button">닫기 ✕</button></div>
     ${dayEv.map((e) => `<div class="item row"><div class="grow">${evChip(e)} <b>${esc(e.memo)}</b>${e.start_date !== e.end_date ? `<div class="muted">${evRange(e)}</div>` : ''}</div>${e.created_by === S.me.id || isManager() || (e.scope === 'dept' && canDeptEvent()) ? `<button class="b sec sm" data-evdel="${e.id}" type="button">삭제</button>` : ''}</div>`).join('')}
