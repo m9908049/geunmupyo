@@ -80,6 +80,9 @@ const isChief = () => !!S.me && (S.me.role === 'approver2' || String(S.me.part |
 // 내 야간근무(N1·N2)는 다른 사람과 구분되는 색
 const MY_NIGHT = '#D81B60';
 const myColor = (t) => (/^N[12]$/.test(t) ? MY_NIGHT : typeOf(t).color);
+// 관리자(기사장): 휴가가 모든 직원에게 보임
+const isChiefId = (id) => (S.staff.find((x) => x.id === id) || {}).role === 'approver2';
+const leaveWho = (id) => esc(nameOf(id)) + (isChiefId(id) ? '<span class="muted">(기사장)</span>' : '');
 const partOf = (id) => String((S.staff.find((x) => x.id === id) || {}).part || '').trim();
 const ICON_WORK = '<svg class="pi" viewBox="0 0 16 16" aria-label="파트 근무"><rect x="1" y="1" width="14" height="14" rx="4" fill="#185FA5"/><rect x="4" y="6" width="8" height="6" rx="1" fill="#fff"/><rect x="6.3" y="4" width="3.4" height="2.4" rx=".8" fill="none" stroke="#fff" stroke-width="1.2"/></svg>';
 const ICON_LEAVE = '<svg class="pi" viewBox="0 0 16 16" aria-label="파트 휴가"><circle cx="8" cy="8" r="7" fill="#EF9F27"/><path d="M3.6 8.2a4.4 3.6 0 0 1 8.8 0z" fill="#fff"/><path d="M8 8.2v4.3" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg>';
@@ -639,7 +642,7 @@ async function vAll() {
     const isNight = (x) => /^N[12]$/.test(x.shift_type);
     const pNight = myPart && ss.some((x) => partIds.has(x.staff_id) && isNight(x));
     const pOff = myPart && shifts.some((x) => x.work_date === addDays(d, -1) && partIds.has(x.staff_id) && isNight(x));
-    const pLeave = allLeaveView ? lv.some((l) => l.staff_id !== S.me.id) : myPart && lv.some((l) => partIds.has(l.staff_id));
+    const pLeave = allLeaveView ? lv.some((l) => l.staff_id !== S.me.id) : lv.some((l) => l.staff_id !== S.me.id && (isChiefId(l.staff_id) || (myPart && partIds.has(l.staff_id))));
     cells.push(`<button class="cal-cell${d === S.selDate ? ' sel' : ''}${d === today() ? ' today' : ''}" data-day="${d}">
       <span class="cal-top"><span class="cal-num ${dayClass(d)}">${parse(d).getDate()}</span>${pLeave ? ICON_LEAVE : ''}</span>${dayLanes[d] ? `<span class="cal-evsp" style="--k:${dayLanes[d]}"></span>` : ''}
       ${mine.map((x) => `<span class="cal-me" style="background:${myColor(x.shift_type)}">${esc(x.shift_type === '병동채혈' ? '채혈' : x.shift_type)}</span>`).join('')}
@@ -690,7 +693,7 @@ async function vAll() {
       ${pairs.length ? `<div class="chg" style="margin-top:6px">채혈 변동: ${pairs.join(' · ')}</div>` : ''}
       ${wait.length ? `<div class="muted" style="margin-top:4px">대기 순번: ${wait.map((x, k) => `${k + 1}.${esc(nameOf(x.staff_id))}`).join(' ')}</div>` : ''}
       ${isManager() && d >= today() ? '<div class="row" style="margin-top:8px"><button class="b sec sm" id="bloodSub">채혈자 변경 (관리자)</button></div>' : ''}</div>` : ''}
-    ${lv.length ? `<div class="item"><span class="chip leave">휴가${!allLeaveView && myPart ? ` · ${esc(myPart)} 파트` : ''}</span> ${lv.map((l) => `${esc(nameOf(l.staff_id))}(${esc(leaveLabel(l.kind))})${allLeaveView && partOf(l.staff_id) ? `<span class="muted">·${esc(partOf(l.staff_id))}</span>` : ''}`).join(', ')}</div>` : ''}
+    ${lv.length ? `<div class="item"><span class="chip leave">휴가${!allLeaveView && myPart ? ` · ${esc(myPart)} 파트` : ''}</span> ${lv.map((l) => `${esc(nameOf(l.staff_id))}(${esc(leaveLabel(l.kind))})${isChiefId(l.staff_id) ? '<span class="muted">·기사장</span>' : ''}${allLeaveView && partOf(l.staff_id) && !isChiefId(l.staff_id) ? `<span class="muted">·${esc(partOf(l.staff_id))}</span>` : ''}`).join(', ')}</div>` : ''}
   <button class="b full" data-close type="button" style="margin-top:12px">닫기</button>`;
     return { detail, blood, wait, lv, duty };
   };
@@ -762,7 +765,7 @@ async function vLeave() {
   return {
     html: `<div class="row" style="gap:8px;margin:0 0 12px">${btns.map(([k, t, c]) => `<button class="b grow ${c ? 'evbtn ' + c : ''}" data-open="${k}" type="button" style="flex:1 1 0;min-width:0;padding-left:6px;padding-right:6px">+ ${t}</button>`).join('')}</div>
     <div class="card">${monthBar('lm')}<h3>이 달 휴가자${isChief() ? '' : myPartName() ? ` (${esc(myPartName())} 파트)` : ' (본인)'}</h3>
-      ${all.length ? all.map((l) => `<div class="day"><div class="d ${dayClass(l.leave_date)}">${kd(l.leave_date)}</div><div>${esc(nameOf(l.staff_id))} · ${esc(leaveLabel(l.kind))}</div></div>`).join('') : '<p class="muted">이 달 휴가자가 없습니다.</p>'}
+      ${all.length ? all.map((l) => `<div class="day"><div class="d ${dayClass(l.leave_date)}">${kd(l.leave_date)}</div><div>${leaveWho(l.staff_id)} · ${esc(leaveLabel(l.kind))}</div></div>`).join('') : '<p class="muted">이 달 휴가자가 없습니다.</p>'}
       <p class="muted" style="margin-top:8px">휴가 취소·일정 삭제는 전체 근무 달력에서 그 날짜를 눌러 할 수 있습니다.</p>
     </div>`,
     mount: (v) => {
