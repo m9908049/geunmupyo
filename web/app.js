@@ -1484,6 +1484,7 @@ const FORM_CSS = `
 #print .dpaper:last-child{page-break-after:auto}
 #print .dpaper,#print .dpaper *{font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:12px;font-weight:400}
 #print .dpaper .pageno{position:absolute;left:13mm;top:5mm;font-size:13pt;font-weight:700}
+#print .dpaper .pgcount{position:absolute;left:0;right:0;bottom:4mm;text-align:center;font-size:10pt;color:#333}
 #print .dpaper .docno{position:absolute;right:13mm;top:5mm;font-size:10px}
 #print .dpaper .titleblock{margin:-22px 0 26px;text-align:center}
 #print .dpaper .toplogo-row{display:grid;grid-template-columns:1fr 68px 1fr;align-items:end;gap:10px}
@@ -1625,7 +1626,8 @@ function printSwaps(sel, all, signs) {
       <table><thead><tr><th>당직 일자</th><th>변경 전 당직자</th><th>변경 후 당직자</th><th>서명</th></tr></thead>
         <tbody>${filled.map((x) => x ? `<tr><td>${dLong(x.date)}</td><td>${esc(spaced(nameOf(x.before)))}</td><td>${esc(spaced(nameOf(x.after)))}</td><td>${img(staffSign(x.r, x.after))}</td></tr>` : '<tr><td></td><td></td><td></td><td></td></tr>').join('')}</tbody></table>
       ${note && pi === pages.length - 1 ? `<div class="note">${esc(note)}</div>` : ''}
-      ${pi === pages.length - 1 ? `<div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name || '')}</strong><span>(서명)${img(x.sign)}</span>${x.app && x.app.length ? `<em class="appok">✔ 모든 당직 변경은 앱에서 사전 승인되었습니다.</em>` : ''}</div>`).join('')}</div>` : `<div class="note" style="text-align:right">다음 장에 계속 (${pi + 1}/${pages.length})</div>`}
+      ${pi === pages.length - 1 ? `<div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name || '')}</strong><span>(서명)${img(x.sign)}</span>${x.app && x.app.length ? `<em class="appok">✔ 모든 당직 변경은 앱에서 사전 승인되었습니다.</em>` : ''}</div>`).join('')}</div>` : ''}
+      <div class="pgcount">${pi + 1}/${pages.length}</div>
       <footer><img src="form-bottom.jpg" alt="">${cf.dept ? `<span>${esc(cf.dept)}</span>` : ''}</footer></article>`;
   }).join('')}`;
   const imgs = [...document.querySelectorAll('#print img')];
