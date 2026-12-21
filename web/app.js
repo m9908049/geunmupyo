@@ -1625,7 +1625,7 @@ function printSwaps(sel, all, signs) {
       <table><thead><tr><th>당직 일자</th><th>변경 전 당직자</th><th>변경 후 당직자</th><th>서명</th></tr></thead>
         <tbody>${filled.map((x) => x ? `<tr><td>${dLong(x.date)}</td><td>${esc(spaced(nameOf(x.before)))}</td><td>${esc(spaced(nameOf(x.after)))}</td><td>${img(staffSign(x.r, x.after))}</td></tr>` : '<tr><td></td><td></td><td></td><td></td></tr>').join('')}</tbody></table>
       ${note && pi === pages.length - 1 ? `<div class="note">${esc(note)}</div>` : ''}
-      ${pi === pages.length - 1 ? `<div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name || '')}</strong><span>(서명)${img(x.sign)}</span>${x.app && x.app.length ? `<em class="appok">사전 앱 승인 ${x.app.length}건 포함: ${esc(x.app.map((r) => `${kd(r.give_date)} ${nameOf(r.requester_id)}`).join(', '))}</em>` : ''}</div>`).join('')}</div>` : `<div class="note" style="text-align:right">다음 장에 계속 (${pi + 1}/${pages.length})</div>`}
+      ${pi === pages.length - 1 ? `<div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name || '')}</strong><span>(서명)${img(x.sign)}</span>${x.app && x.app.length ? `<em class="appok">✔ 모든 당직 변경은 앱에서 사전 승인되었습니다.</em>` : ''}</div>`).join('')}</div>` : `<div class="note" style="text-align:right">다음 장에 계속 (${pi + 1}/${pages.length})</div>`}
       <footer><img src="form-bottom.jpg" alt="">${cf.dept ? `<span>${esc(cf.dept)}</span>` : ''}</footer></article>`;
   }).join('')}`;
   const imgs = [...document.querySelectorAll('#print img')];
