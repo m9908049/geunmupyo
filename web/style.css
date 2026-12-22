@@ -114,3 +114,9 @@ p .pn{color:#3C3489;background:#EEEDFE;border-radius:3px;padding:0 3px}p .po{col
 @keyframes slideR{from{transform:translateX(-24px);opacity:.4}to{transform:none;opacity:1}}
 #view.slide-l{animation:slideL .18s ease-out}
 #view.slide-r{animation:slideR .18s ease-out}
+
+/* 달력 '오늘' 버튼 */
+.monthbar .mtitle{display:flex;align-items:center;gap:6px}
+.monthbar .today-btn{padding:3px 9px;font-size:13px;border-radius:999px}
+@keyframes todayFlash{0%,100%{box-shadow:none}30%,70%{box-shadow:0 0 0 3px #FFB300 inset}}
+.flash{animation:todayFlash 1.6s ease}

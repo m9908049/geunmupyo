@@ -553,11 +553,20 @@ function pinChangeSheet(forced) {
 /* ───── 화면: 전체 근무 ───── */
 function monthBar(id) {
   const [y, m] = S.month.split('-');
-  return `<div class="monthbar"><button class="b sec sm" data-m="-1" id="${id}p">◀ 이전</button><b>${y}년 ${Number(m)}월</b><button class="b sec sm" data-m="1" id="${id}n">다음 ▶</button></div>`;
+  return `<div class="monthbar"><button class="b sec sm" data-m="-1" id="${id}p">◀ 이전</button><span class="mtitle"><b>${y}년 ${Number(m)}월</b><button class="b sm today-btn" id="${id}t" type="button">오늘</button></span><button class="b sec sm" data-m="1" id="${id}n">다음 ▶</button></div>`;
 }
 function bindMonthBar(v, id) {
   $(`#${id}p`, v).onclick = () => { S.month = shiftMonth(S.month, -1); render(); };
   $(`#${id}n`, v).onclick = () => { S.month = shiftMonth(S.month, 1); render(); };
+  // 오늘로 가기: 이번 달로 이동하고 오늘 칸으로 스크롤·잠깐 강조
+  const tb = $(`#${id}t`, v);
+  if (tb) tb.onclick = async () => {
+    S.month = monthOf(today()); S.goToday = true; await render();
+  };
+  if (S.goToday) {
+    S.goToday = false;
+    setTimeout(() => { const c = $('.cal-cell.today, .day.today', v) || $('.today', v); if (c) { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1600); } }, 60);
+  }
 }
 function daysOf(month) {
   const [from, to] = monthRange(month); const out = [];
