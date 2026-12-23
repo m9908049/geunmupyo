@@ -52,7 +52,11 @@ const nameOf = (id) => (S.staff.find((s) => s.id === id) || {}).name || '?';
 // 근무별 색 (짝은 같은 색: B1·B2, C1·C2, N1·N2, F1·F2, K·L) — 일정(노랑·분홍)과도 겹치지 않게
 const SHIFT_COLOR = { N1: '#3C3489', N2: '#3C3489', B1: '#C62828', B2: '#C62828', C1: '#EF6C00', C2: '#EF6C00', F1: '#6A1B9A', F2: '#6A1B9A',
   K: '#2E7D32', L: '#2E7D32', A: '#6D4C41', P: '#9E9D24', G: '#00838F', I1: '#0D47A1', I2: '#546E7A', H: '#263238', J: '#8D6E63', 병동채혈: '#1E88E5', 채혈: '#1E88E5' };
-const typeOf = (n) => { const t = S.types.find((x) => x.name === n) || { color: '#888780', sort: 99, hours: 0 }; return SHIFT_COLOR[n] ? { ...t, color: SHIFT_COLOR[n] } : t; };
+// 증원 코드(K2, L2 … / F3, F4 …)는 같은 계열 색
+const famColor = (n) => SHIFT_COLOR[n] || (/^[KL]\d+$/.test(n) ? SHIFT_COLOR.K : /^F\d+$/.test(n) ? SHIFT_COLOR.F1 : null);
+const typeOf = (n) => { const t = S.types.find((x) => x.name === n) || { color: '#888780', sort: 99, hours: 0 }; const c = famColor(n); return c ? { ...t, color: c } : t; };
+// 근무 증원 건은 '기존 근무자' 자리에 (증원)
+const fromName = (id) => (id ? esc(nameOf(id)) : '<span class="muted">(증원)</span>');
 const isWeekend = (d) => [0, 6].includes(parse(d).getDay());
 const shiftHours = (s) => { const t = typeOf(s.shift_type); return Number((isWeekend(s.work_date) && t.weekend_hours != null ? t.weekend_hours : t.hours) || 0); };
 const ROLES = { staff: '직원', leader: '부팀장', writer: '근무표작성자', approver1: '관리자(부팀장)', approver2: '관리자(기사장)' };
@@ -863,14 +867,14 @@ function eventSheet(kind) {
 
 /* ───── 화면: 근무변경 ───── */
 function swapLine(r) {
-  return `<b>${kd(r.give_date)} ${esc(r.give_type)}</b>: ${esc(nameOf(r.requester_id))} → <b>${esc(nameOf(r.target_id))}</b>
+  return `<b>${kd(r.give_date)} ${esc(r.give_type)}</b>: ${fromName(r.kind === 'add' ? null : r.requester_id)} → <b>${esc(nameOf(r.target_id))}</b>
     ${r.take_date ? `<br><b>${kd(r.take_date)} ${esc(r.take_type)}</b>: ${esc(nameOf(r.target_id))} → <b>${esc(nameOf(r.requester_id))}</b>` : ''}`;
 }
 // 근무변경을 날짜 한 줄씩으로 펼침 (맞교환은 두 날짜가 각각 한 줄)
 function swapRows(list, keep) {
   const rows = [];
   for (const r of list) {
-    rows.push({ r, date: r.give_date, type: r.give_type, from: r.requester_id, to: r.target_id });
+    rows.push({ r, date: r.give_date, type: r.give_type, from: r.kind === 'add' ? null : r.requester_id, to: r.target_id });
     if (r.take_date) rows.push({ r, date: r.take_date, type: r.take_type, from: r.target_id, to: r.requester_id });
   }
   return rows.filter((x) => !keep || keep(x)).sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
@@ -878,7 +882,7 @@ function swapRows(list, keep) {
 function swapRowHtml(x, btns) {
   const r = x.r;
   return `<div class="day"><div class="d ${dayClass(x.date)}">${kd(x.date)}</div><div class="grow">
-    <span class="chip" style="background:${typeOf(x.type).color}">${esc(x.type)}</span> ${esc(nameOf(x.from))} → <b>${esc(nameOf(x.to))}</b>
+    <span class="chip" style="background:${typeOf(x.type).color}">${esc(x.type)}</span> ${fromName(x.from)} → <b>${esc(nameOf(x.to))}</b>
     <div class="row" style="margin-top:4px"><span class="badge s-${r.status}">${STATUS[r.status]}</span>${isManager() && r.printed_at && x.date === r.give_date ? `<span class="badge" data-unprint="${r.id}" title="누르면 출력 표시 해제" style="background:#E1F5EE;color:#0F6E56;cursor:pointer">출력됨 ${new Date(r.printed_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>` : ''}
       <span class="muted">${r.source ? esc(r.source) : new Date(r.created_at).toLocaleDateString('ko-KR') + ' 신청'}${r.reason && !/^맞교환|^근무변경/.test(r.reason) ? ' · ' + esc(r.reason) : ''}</span>
       <span class="grow"></span>${btns || ''}</div></div></div>`;
@@ -922,7 +926,7 @@ async function vSwap() {
     const workRows = swapRows(list, (x) => x.date >= mf && x.date <= mt && x.r.status === 'approved');
     const workList = `<button class="b sec full" id="workToggle" type="button" style="justify-content:space-between;display:flex;margin-top:8px">이 달 근무변경 명단 · 근무일 기준 (${workRows.length}건)<span>${S.swapWorkOpen ? '접기 ▲' : '펼치기 ▼'}</span></button>
       ${S.swapWorkOpen ? `<div style="margin-top:10px">${workRows.length ? `<div style="overflow-x:auto"><table class="t"><tr><th>근무일</th><th>근무</th><th>원래 근무자</th><th>바뀐 근무자</th></tr>
-        ${workRows.map((x) => `<tr><td class="${dayClass(x.date)}" style="white-space:nowrap">${kd(x.date)}</td><td><span class="chip" style="background:${typeOf(x.type).color}">${esc(x.type)}</span></td><td>${esc(nameOf(x.from))}</td><td><b>${esc(nameOf(x.to))}</b></td></tr>`).join('')}</table></div>` : '<p class="muted">이 달 근무일에 승인·반영된 근무변경이 없습니다.</p>'}</div>` : ''}`;
+        ${workRows.map((x) => `<tr><td class="${dayClass(x.date)}" style="white-space:nowrap">${kd(x.date)}</td><td><span class="chip" style="background:${typeOf(x.type).color}">${esc(x.type)}</span></td><td>${fromName(x.from)}</td><td><b>${esc(nameOf(x.to))}</b></td></tr>`).join('')}</table></div>` : '<p class="muted">이 달 근무일에 승인·반영된 근무변경이 없습니다.</p>'}</div>` : ''}`;
     adminCard = `<div class="card" data-scope="month">${monthBar('sm')}
       <button class="b sec full" id="monthToggle" type="button" style="justify-content:space-between;display:flex">이 달 신청한 근무변경 (${rows.length}건)<span>${S.swapMonthOpen ? '접기 ▲' : '펼치기 ▼'}</span></button>
       ${S.swapMonthOpen ? `<div style="margin-top:10px">
@@ -932,7 +936,7 @@ async function vSwap() {
   }
   return {
     html: `<button class="b full" id="newSwap" style="margin:0 0 ${isManager() ? 8 : 12}px">+ 근무변경 신청</button>
-    ${isManager() ? '<button class="b sec full" id="proxySwap" style="margin:0 0 12px">+ 관리자 정정 신청 (잘못 지정된 근무 바로잡기)</button>' : ''}
+    ${isManager() ? '<button class="b sec full" id="proxySwap" style="margin:0 0 8px">+ 관리자 정정 신청 (잘못 지정된 근무 바로잡기)</button><button class="b sec full" id="addShift" style="margin:0 0 12px">+ 근무증원 신청 (토요일 미생물·휴일 당직 인원 추가)</button>' : ''}
     ${toSign.length ? `<div class="card" style="border-color:#EF9F27"><h3>내가 사인할 요청</h3>${swapRows(toSign).map((x) => swapRowHtml(x, signBtn(x))).join('')}</div>` : ''}
     ${adminCard}
     <div class="card" data-scope="mine"><h3>내 근무변경 (날짜순)</h3>${pickBar('mine', myRows.some((x) => printable(x.r)))}${myRows.length ? myRows.map((x) => swapRowHtml(x, cancelBtn(x) + ' ' + printBtn(x))).join('') : '<p class="muted">근무변경 내역이 없습니다.</p>'}</div>`,
@@ -963,6 +967,7 @@ async function vSwap() {
       });
       $('#newSwap', v).onclick = newSwapSheet;
       const px = $('#proxySwap', v); if (px) px.onclick = proxySwapSheet;
+      const ad = $('#addShift', v); if (ad) ad.onclick = addShiftSheet;
       const mt = $('#monthToggle', v); if (mt) mt.onclick = () => { S.swapMonthOpen = !S.swapMonthOpen; render(); };
       const wt = $('#workToggle', v); if (wt) wt.onclick = () => { S.swapWorkOpen = !S.swapWorkOpen; render(); };
       $$('[data-sign]', v).forEach((b) => b.onclick = () => signSheet(list.find((r) => r.id === Number(b.dataset.sign))));
@@ -1037,6 +1042,56 @@ async function proxySwapSheet() {
       try {
         await rpc('admin_request_swap', { p_give_shift: Number(g), p_target: b, p_take_shift: t === 'none' ? null : Number(t), p_reason: r });
         ping(); closeSheet(); toast('정정 신청했습니다. 관리자(기사장) 승인 후 반영됩니다'); refreshCounts(); render();
+      } catch (err) { toast(errText(err)); busy(btn, false); }
+    };
+  });
+}
+
+// 근무증원: 토요일 미생물(K, L 다음 K2, L2, K3 …), 휴일 당직(F1, F2 다음 F3, F4 …) 인원 추가 → 기사장 승인 후 반영
+async function addShiftSheet() {
+  if (!isManager()) return;
+  await ensureMySign();
+  if (!S.mySign) return toast('관리 탭에서 내 서명을 먼저 등록하세요');
+  const act = S.staff.filter((s) => s.active).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  openSheet(`<h3>근무증원 신청</h3>
+    <p class="muted" style="margin-top:-4px">정해진 인원보다 1명 더 근무가 필요할 때 씁니다. <b>관리자(기사장) 승인 후</b> 근무표와 근무표 작성 프로그램에 함께 반영되고, 당직근태보고서에는 미생물은 H, 휴일 당직은 평일 공휴일 D·주말 WD로 들어갑니다.</p>
+    <form id="af">
+    <label>날짜</label><input type="date" id="adt" required min="${today()}">
+    <label>구분</label>
+    <select id="afam" required><option value="">선택하세요</option><option value="micro">토요일 미생물 (K·L → K2, L2 …)</option><option value="hol">휴일 당직 (F1·F2 → F3, F4 …)</option></select>
+    <div id="anext" class="muted" style="margin:6px 0"></div>
+    <label>증원할 직원</label>
+    <select id="ast" required><option value="">선택하세요</option>${act.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
+    <label>증원 사유 (필수)</label>
+    <textarea id="ar" maxlength="300" rows="2" placeholder="예: 검체 증가로 인원 추가"></textarea>
+    <div class="row" style="align-items:center;gap:8px;margin:8px 0"><span class="muted">서명</span><img src="${S.mySign}" alt="내 서명" style="height:40px;border:1px solid var(--line);border-radius:6px;background:#fff"></div>
+    <button class="b full">증원 신청하기</button><button class="b sec full" type="button" data-close>닫기</button></form>`,
+  (el) => {
+    const nextCode = async () => {
+      const d = $('#adt', el).value, f = $('#afam', el).value, box = $('#anext', el);
+      if (!d || !f) { box.textContent = ''; return; }
+      const w = parse(d).getDay(), hol = S.holidays && S.holidays.has(d);
+      if (f === 'micro' && w !== 6) { box.textContent = '미생물 증원은 토요일만 할 수 있습니다.'; return; }
+      if (f === 'hol' && !(w === 0 || hol)) { box.textContent = '휴일 당직 증원은 일요일·공휴일만 할 수 있습니다.'; return; }
+      const ss = await getShifts(d, d).catch(() => []), used = new Set(ss.map((x) => x.shift_type));
+      let code;
+      if (f === 'micro') { let i = 2; const c = (k) => (k % 2 ? 'L' : 'K') + (Math.floor(k / 2) + 1); while (used.has(c(i))) i++; code = c(i); }
+      else { let n = 3; while (used.has('F' + n)) n++; code = 'F' + n; }
+      const fam = ss.filter((x) => (f === 'micro' ? /^[KL]\d*$/ : /^F\d+$/).test(x.shift_type)).sort((a, b) => a.shift_type.localeCompare(b.shift_type));
+      box.innerHTML = `지금 ${fam.length ? fam.map((x) => `${esc(x.shift_type)} ${esc(nameOf(x.staff_id))}`).join(', ') : '배정 없음'} → 추가 근무코드 <b>${code}</b>`;
+    };
+    $('#adt', el).onchange = nextCode; $('#afam', el).onchange = nextCode;
+    $('#af', el).onsubmit = async (e) => {
+      e.preventDefault();
+      const d = $('#adt', el).value, f = $('#afam', el).value, st = $('#ast', el).value, r = $('#ar', el).value.trim();
+      if (!d) return toast('날짜를 선택하세요');
+      if (!f) return toast('구분을 선택하세요');
+      if (!st) return toast('증원할 직원을 선택하세요');
+      if (!r) { $('#ar', el).focus(); return toast('증원 사유를 입력하세요'); }
+      const btn = $('#af button.b:not(.sec)', el); busy(btn, true);
+      try {
+        const res = await rpc('admin_add_shift', { p_date: d, p_family: f, p_staff: st, p_reason: r });
+        ping(); closeSheet(); toast(`${kd(d)} ${res && res.code ? res.code : ''} 증원 신청했습니다. 관리자(기사장) 승인 후 반영됩니다`); refreshCounts(); render();
       } catch (err) { toast(errText(err)); busy(btn, false); }
     };
   });
@@ -1589,7 +1644,7 @@ function printSwaps(sel, all, signs) {
   // 표의 줄: 근무변경 1건 = 1줄, 맞교환은 1건이 2줄 (넘긴 날 + 받은 날), 날짜순
   const rows = [];
   sel.forEach((r) => {
-    rows.push({ date: r.give_date, before: r.requester_id, after: r.target_id, r });
+    rows.push({ date: r.give_date, before: r.kind === 'add' ? null : r.requester_id, after: r.target_id, r });
     if (r.take_date) rows.push({ date: r.take_date, before: r.target_id, after: r.requester_id, r });
   });
   rows.sort((a, b) => a.date.localeCompare(b.date));
@@ -1631,7 +1686,7 @@ function printSwaps(sel, all, signs) {
       <div class="duty-info"><div><b>당직 변경 신청 :</b><span>${esc(applicant)}</span></div>
         <div><b>당직 변경 사유 :</b><span>${esc(reason)}</span></div></div>
       <table><thead><tr><th>당직 일자</th><th>변경 전 당직자</th><th>변경 후 당직자</th><th>서명</th></tr></thead>
-        <tbody>${filled.map((x) => x ? `<tr><td>${dLong(x.date)}</td><td>${esc(spaced(nameOf(x.before)))}</td><td>${esc(spaced(nameOf(x.after)))}</td><td>${img(staffSign(x.r, x.after))}</td></tr>` : '<tr><td></td><td></td><td></td><td></td></tr>').join('')}</tbody></table>
+        <tbody>${filled.map((x) => x ? `<tr><td>${dLong(x.date)}</td><td>${x.before ? esc(spaced(nameOf(x.before))) : '(증원)'}</td><td>${esc(spaced(nameOf(x.after)))}</td><td>${img(staffSign(x.r, x.after))}</td></tr>` : '<tr><td></td><td></td><td></td><td></td></tr>').join('')}</tbody></table>
       ${note && pi === pages.length - 1 ? `<div class="note">${esc(note)}</div>` : ''}
       ${pi === pages.length - 1 ? `<div class="duty-signline">${sl.map((x) => `<div><b>${esc(x.role)} :</b><strong>${esc(x.name || '')}</strong><span>(서명)${img(x.sign)}</span></div>`).join('')}${sl.some((x) => x.app && x.app.length) ? '<p class="appok-all">✔ 모든 당직 변경은 앱에서 사전 승인되었습니다.</p>' : ''}</div>` : ''}
       <div class="pgcount">${pi + 1}/${pages.length}</div>

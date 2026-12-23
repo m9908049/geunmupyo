@@ -5,6 +5,25 @@ const APP_VERSION = '2.2.0';
 const STORAGE_KEY = 'kumc-duty-scheduler-v1';
 const DAY_NAMES = ['일','월','화','수','목','금','토'];
 const DUTY_ORDER = ['N1','N2','A','B1','B2','C1','C2','G','I1','I2','K','L','P','F1','F2','H','J'];
+// 증원 코드: 토요일 미생물은 K, L 다음 K2, L2, K3, L3 …  휴일 당직은 F1, F2 다음 F3, F4 …
+const isMicroCode=d=>/^[KL]\d*$/.test(String(d||'').trim());
+const isHolFCode=d=>/^F\d+$/.test(String(d||'').trim());
+const isExtraCode=d=>/^[KL]\d+$/.test(String(d||'').trim())||/^F([3-9]|\d{2,})$/.test(String(d||'').trim());
+function microCodeAt(i){return (i%2?'L':'K')+(i>=2?String(Math.floor(i/2)+1):'')}
+function microIndex(d){const m=String(d||'').match(/^([KL])(\d*)$/);if(!m)return -1;const n=m[2]?Number(m[2]):1;return (n-1)*2+(m[1]==='L'?1:0)}
+// 정렬 순서: 기본 순서에 증원 코드를 같은 계열 뒤에 끼워 넣음
+function dutyRank(d){d=String(d||'').trim();const i=DUTY_ORDER.indexOf(d);if(i>=0)return i;
+  if(isMicroCode(d))return DUTY_ORDER.indexOf('L')+microIndex(d)/100;
+  if(isHolFCode(d))return DUTY_ORDER.indexOf('F2')+Number(d.slice(1))/100;return 999}
+function sortDuties(list){return [...new Set(list)].sort((a,b)=>dutyRank(a)-dutyRank(b))}
+// 근무표 기간에 실제로 쓰인 증원 코드
+function extraCodesUsed(sc=state.schedule){const out=new Set();Object.values(sc?.duties||{}).forEach(m=>Object.values(m||{}).forEach(d=>{if(isExtraCode(d))out.add(d)}));return out}
+// 그날 다음 증원 코드 (미생물: K2→L2→K3…, 휴일: F3→F4…)
+function nextExtraCode(dateKey,family,sc=state.schedule){
+  const used=Object.values(sc?.duties||{}).map(m=>m?.[dateKey]).filter(Boolean);
+  if(family==='micro'){let i=2;while(used.includes(microCodeAt(i)))i++;return microCodeAt(i)}
+  let n=3;while(used.includes('F'+n))n++;return 'F'+n;
+}
 const DEFAULT_RULES = {
   nightNextDayOff:true,
   weekendConflictCheck:true,
@@ -600,12 +619,12 @@ function renderScheduleVersionPanel(){
 function dutyHoursPair(duty,dateInfo){
   const du=String(duty||'').trim();
   if(!du)return [0,0];
-  if(['D','K','L'].includes(du))return [8,0];
+  if(du==='D'||isMicroCode(du))return [8,0];
   if(['N1','N2'].includes(du)){
     const dow=dateInfo?.dow??parseDate(dateInfo?.key||dateInfo)?.getDay();
     return (dow===0||dow===6)?[8,4]:[8,6];
   }
-  if(['A','B1','B2','F1','F2','H','J'].includes(du))return [8,2];
+  if(['A','B1','B2','H','J'].includes(du)||isHolFCode(du))return [8,2];
   if(['C1','C2','P'].includes(du))return [4,0];
   if(['G','I1','I2'].includes(du))return [5,0];
   return [0,0];
@@ -1069,7 +1088,9 @@ function getExpectedDutyTypesForDate(dateKey,schedule=state.schedule){
 function buildDutyExcludeOptionsHtml(dateKey,selectedDuty='',selectedExclude='',rowIndex=null,isAdd=false){
   const curDuty=String(selectedDuty||'').trim(),curEx=String(selectedExclude||'').trim();
   if(isAdd){
-    const allDuties=['N1','N2','A','B1','B2','C1','C2','G','I1','I2','K','L','P','F1','F2','H','J','D'];
+    const scX=findScheduleForDateKey(dateKey);
+    const allDuties=[...sortDuties(['N1','N2','A','B1','B2','C1','C2','G','I1','I2','K','L','P','F1','F2','H','J',...(dateKey?[nextExtraCode(dateKey,'micro',scX),nextExtraCode(dateKey,'hol',scX)]:[])]),'D'];
+    if(curDuty&&!allDuties.includes(curDuty))allDuties.unshift(curDuty);
     const curVal=curDuty?`${curDuty}|`:'';
     const options=[{value:'',label:'추가할 근무형태 선택'}];
     allDuties.forEach(du=>{
@@ -1099,8 +1120,7 @@ function buildDutyExcludeOptionsHtml(dateKey,selectedDuty='',selectedExclude='',
     });
   }
 
-  const order=['N1','N2','A','B1','B2','C1','C2','G','I1','I2','K','L','P','F1','F2','H','J'];
-  const activeDuties=order.filter(du=>presentDuties.has(du));
+  const activeDuties=sortDuties([...presentDuties].filter(du=>du&&du!=='D'));
   const options=[{value:'',label:'근무형태 / 제외근무자 선택'}];
   const seenValues=new Set(['']);
 
@@ -1397,7 +1417,7 @@ function nightApprovalSheets(){
 }
 function holidayApprovalSheets(){
   const satDates=state.schedule.dates.filter(x=>x.dow===6&&!isRegisteredHoliday(x)),sunDates=state.schedule.dates.filter(x=>x.dow===0||isRegisteredHoliday(x));
-  const satD=['A','B1','B2','C1','C2','G','I1','I2','K','L','P'],sunD=['F1','F2','H','J'];
+  const xu=extraCodesUsed(),satD=sortDuties(['A','B1','B2','C1','C2','G','I1','I2','K','L','P',...[...xu].filter(isMicroCode)]),sunD=sortDuties(['F1','F2','H','J',...[...xu].filter(isHolFCode)]);
   const r={...DEFAULT_RULES,...(state.rules||{})};
   const padV=Math.max(0,Math.min(25,Number(r.approvalMarginTop)||0))+Math.max(0,Math.min(25,Number(r.approvalMarginBottom)||0));
   const availH=Math.max(95,(210-padV-38)*0.95);
@@ -1451,11 +1471,11 @@ function exportApproval(){return withPublished(exportApprovalCore)}
 function reportCode(duty,dateInfo){
   const c={...DEFAULT_RULES,...(state.rules||{})},regHol=isRegisteredHoliday(dateInfo);
   if(['A','B1','B2'].includes(duty))return c.attendanceCodeWeekendDay;
-  if(['K','L','G','C1','C2','I1','I2','P'].includes(duty))return c.attendanceCodeSaturdaySpecial;
+  if(['G','C1','C2','I1','I2','P'].includes(duty)||isMicroCode(duty))return c.attendanceCodeSaturdaySpecial;
   if(dateInfo.dow===6&&!regHol&&['N1','N2'].includes(duty))return c.attendanceCodeWeekendNight;
-  if((dateInfo.dow===0||(dateInfo.dow===6&&regHol))&&['F1','F2','H','J'].includes(duty))return c.attendanceCodeWeekendDay;
+  if((dateInfo.dow===0||(dateInfo.dow===6&&regHol))&&(['H','J'].includes(duty)||isHolFCode(duty)))return c.attendanceCodeWeekendDay;
   if((dateInfo.dow===0||(dateInfo.dow===6&&regHol))&&['N1','N2'].includes(duty))return c.attendanceCodeWeekendNight;
-  if(regHol&&![0,6].includes(dateInfo.dow)&&['F1','F2','H','J'].includes(duty))return c.attendanceCodeHolidayDay;
+  if(regHol&&![0,6].includes(dateInfo.dow)&&(['H','J'].includes(duty)||isHolFCode(duty)))return c.attendanceCodeHolidayDay;
   if(regHol&&![0,6].includes(dateInfo.dow)&&['N1','N2'].includes(duty))return c.attendanceCodeHolidayNight;
   if(!dateInfo.isHoliday&&duty==='D')return '';
   if(!dateInfo.isHoliday&&['N1','N2'].includes(duty))return c.attendanceCodeWeekdayNight;
@@ -1611,7 +1631,7 @@ function exportDesignApprovalExcel(){
   const satDates=insertMonthGaps(satDatesRaw);
   const sunDates=insertMonthGaps(sunDatesRaw);
 
-  const satD=['A','B1','B2','C1','C2','G','I1','I2','K','L','P'],sunD=['F1','F2','H','J'];
+  const xu=extraCodesUsed(),satD=sortDuties(['A','B1','B2','C1','C2','G','I1','I2','K','L','P',...[...xu].filter(isMicroCode)]),sunD=sortDuties(['F1','F2','H','J',...[...xu].filter(isHolFCode)]);
   const holGuideLines=(r.holidayGuideEnabled&&String(r.holidayGuideText||'').trim())?String(r.holidayGuideText).split(/\r?\n/):[];
   const leftTotalRows=satDates.length+(holGuideLines.length?holGuideLines.length+1:0);
   const maxHolRows=Math.max(leftTotalRows,sunDates.length);
@@ -2428,7 +2448,7 @@ function applyPullData(j){
     if(idx>=0)return;
     if(imp.changes.includes(r.id))return; // PC에서 삭제한 건은 다시 가져오지 않음(다음 게시 때 서버에 관리자 삭제로 알림)
     imp.changes.push(r.id);
-    state.changes.push({id:uid('C'),srvId:r.id,date:r.date,duty:r.duty,exclude:r.exclude||'',include:r.include||'',reason:`[앱] ${r.reason||r.kind||'근무변경'}${r.by?` (${r.by})`:''}`,isAdd:false,applied:true,preChange:false,createdAt:String(r.at||'').slice(0,10)});
+    state.changes.push({id:uid('C'),srvId:r.id,date:r.date,duty:r.duty,exclude:r.exclude||'',include:r.include||'',reason:`[앱] ${r.reason||r.kind||'근무변경'}${r.by?` (${r.by})`:''}`,isAdd:!!r.isAdd,applied:true,preChange:false,createdAt:String(r.at||'').slice(0,10)});
     addC++;
   });
   (j.leaves||[]).forEach(r=>{
