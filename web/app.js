@@ -442,9 +442,8 @@ async function pushState() {
 }
 async function saveSub(sub) {
   const j = sub.toJSON();
-  await q(sb.from('push_subs').upsert({
-    staff_id: S.me.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, user_agent: navigator.userAgent.slice(0, 200),
-  }, { onConflict: 'endpoint' }));
+  // 같은 폰이 전에 다른 계정으로 등록돼 있어도 지금 로그인한 사람으로 옮겨 저장
+  await rpc('save_push_sub', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_ua: navigator.userAgent.slice(0, 200) });
 }
 async function enablePush() {
   if (!pushSupported()) {
@@ -457,7 +456,7 @@ async function enablePush() {
   const { publicKey } = await (await fetch(FN + '/dispatch')).json();
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(publicKey) });
-  await saveSub(sub);
+  try { await saveSub(sub); } catch (e) { toast('알림 등록 저장에 실패했습니다: ' + errText(e)); return; }
   toast('알림이 켜졌습니다'); render();
 }
 async function syncPushSilently() {
