@@ -1678,7 +1678,7 @@ function printSwaps(sel, all, signs) {
   for (let k = 0; k < rows.length; k += ROWS_PER_PAGE) pages.push(rows.slice(k, k + ROWS_PER_PAGE));
   $('#print').innerHTML = `<style>${FORM_CSS}</style>${pages.map((pr, pi) => {
     const filled = pr.slice();
-    while (filled.length < 2) filled.push(null);
+    // 빈 줄 없이 실제 건수만 (증원·한쪽 변경은 1줄, 맞교환은 2줄)
     return `<article class="dpaper"><div class="pageno">${esc(cf.page)}${pages.length > 1 ? `-${pi + 1}` : ''}</div><div class="docno">${esc(docNo)}</div>
       <div class="titleblock"><div class="toplogo-row"><span class="redline"></span><span class="toplogo"><img src="form-top.png" alt=""></span><span class="redline"></span></div>
         <h1 class="duty-title">당직 변경 신청서</h1></div>
