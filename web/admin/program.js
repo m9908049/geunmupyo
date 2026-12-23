@@ -74,8 +74,8 @@ const DEFAULT_RULES = {
   attendanceCodeHolidayDay:'D',
   attendanceLegendHolidayDay:'임상병리(당직) / 평일(공휴일) / 8:30~17:30',
   attendanceLegendWeekdayNight:'임상병리(대직당직) / 평일야간 / 17:30~익일08:30',
-  attendanceLegendSaturdaySpecial:'공휴(토요일당직) / 토요일 / 8:30~13:00',
-  attendanceLegendHolidayNight:'임상병리(평일,토요일) / 평일(공휴일)야간 / 17:30~익일08:30',
+  attendanceLegendSaturdaySpecial:'공통(토요당직-신) / 토요일 / 8:30~13:00',
+  attendanceLegendHolidayNight:'임상병리과(평일,토요일) / 평일(공휴일)야간 / 17:30~익일08:30',
   attendanceLegendWeekendDay:'진단검사(토,일) / 토요일,일요일 / 08:30~19:30',
   attendanceLegendWeekendNight:'진단검사(토,일야간) / 토요일,일요일 야간 / 19:30~익일8:30',
   nightDocLeft:'문서서류번호',nightDocBase:'00000-0000-0000-000',nightDocCycle:'yyYmm',nightDocDay:1,
@@ -2755,6 +2755,14 @@ function bindLeaveSync(){
     if(state.schedule)fix(state.schedule.rules);
     (state.scheduleVersions||[]).forEach(v=>fix(v.schedule&&v.schedule.rules));
     state.wardRuleV2=true;saveState();
+  }
+  // 2026-12-24 당직근태보고서 근무코드 명칭을 병원 양식과 똑같이 (H, N2) — 저장된 설정·근무버전에 한 번 적용
+  if(!state.attLegendV2){
+    const fix=r=>{if(!r)return;r.attendanceLegendSaturdaySpecial='공통(토요당직-신) / 토요일 / 8:30~13:00';r.attendanceLegendHolidayNight='임상병리과(평일,토요일) / 평일(공휴일)야간 / 17:30~익일08:30'};
+    state.rules=state.rules||structuredClone(DEFAULT_RULES);fix(state.rules);
+    if(state.schedule)fix(state.schedule.rules);
+    (state.scheduleVersions||[]).forEach(v=>fix(v.schedule&&v.schedule.rules));
+    state.attLegendV2=true;saveState();
   }
   directStart();
   setTimeout(()=>{autoResume(false).then(ok=>{if(!ok&&AUTO.status==='허용 필요')null})},600);
