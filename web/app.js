@@ -828,11 +828,13 @@ function leaveSheet() {
       if (dates.length > 31) return toast('한 번에 31일까지 등록할 수 있습니다');
       if (dates.length > 1 && !confirm(`${dates.length}일 휴가를 등록할까요?\n\n${dates.map(kd).join(', ')}`)) return;
       const btn = $('#lvf button.b', v); busy(btn, true);
-      const ok = [], fail = [];
-      for (const d of dates) {
-        try { await rpc('add_leave', { p_date: d, p_kind: $('#lk', v).value, p_note: $('#ln', v).value, p_staff: null }); ok.push(d); }
-        catch (err) { fail.push(`${kd(d)}: ${errText(err)}`); }
-      }
+      // 기간 전체를 한 번에 등록 → 알림도 한 번만 (본인·대체자·관리자 각각 1건)
+      let ok = [], fail = [];
+      try {
+        const res = await rpc('add_leaves', { p_dates: dates, p_kind: $('#lk', v).value, p_note: $('#ln', v).value });
+        ok = (res && res.ok) || [];
+        fail = ((res && res.fail) || []).map((f) => `${kd(f.date)}: ${String(f.msg || '').replace(/^.*?ERROR:\s*/, '')}`);
+      } catch (err) { busy(btn, false); return toast(errText(err)); }
       ping();
       if (fail.length) alert(`${ok.length}일 등록, ${fail.length}일은 등록하지 못했습니다.\n\n${fail.join('\n')}`);
       else toast(ok.length > 1 ? `${ok.length}일 휴가가 등록되었습니다` : '휴가가 등록되었습니다');
